@@ -82,62 +82,6 @@ static class NewTravelerPatch
 {
     static void Postfix(play.day.Traveler __0)
     {
-        // if (__0 == null) return;
-        // Dump.Object("NAME", __0.name);
-        // Dump.Object("BOOTHENV", BoothEnvPatch.Env);
-        // var env = BoothEnvPatch.Env;
-        
-        // if (env == null) return;
-        // Plugin.Logger.LogInfo("@@@ PAPERS");
-        // foreach (var key in Keys(env.paperInfos))
-        //     Plugin.Logger.LogInfo($"@@@ paper: {key}");
-
-        // Plugin.Logger.LogInfo("@@@ FACTS");
-        // foreach (var key in Keys(env.facts.facts))
-        // {
-        //     try { Plugin.Logger.LogInfo($"@@@ {key} = {env.facts.getValueText(key, "")}"); }
-        //     catch (Exception e) { Plugin.Logger.LogWarning($"@@@ {key}: {e.Message.Split('\n')[0]}"); }
-        // }
-
-        var env = BoothEnvPatch.Env;
-        if (__0 == null || env == null) return;
-        Neuro.Ask(BuildState(env));
-        
+        if (__0 != null) Auto.NewTraveller();
     }
-
-    static string BuildState(play.day.BoothEnv env)
-    {
-        var text = new System.Text.StringBuilder();
-        text.AppendLine($"Today: {env.facts.getValueText("Bulletin/NowDate", "")}");
-
-        foreach (var doc in new[] { "Passport", "EntryPermit" })
-        {
-            var fields = Keys(env.facts.facts)
-                .Where(k => k.StartsWith(doc + "/"))
-                .Select(k => k.Substring(doc.Length + 1))
-                .Where(f => f is not ("Visible" or "Exists" or "Face") && !f.StartsWith("Emblem"))
-                .ToList();
-            if (fields.Count == 0) continue;
-
-            text.AppendLine($"## {doc}");
-            foreach (var f in fields)
-                text.AppendLine($"- {f}: {env.facts.getValueText($"{doc}/{f}", "")}");
-        }
-        return text.ToString();
-
-        static IEnumerable<string> Keys(haxe.ds.StringMap map)
-        {
-            var keys = map._keys;
-            if (keys == null) yield break;
-            for (var i = 0; i < keys.Length; i++)
-                if (keys[i] != null) yield return keys[i];
-        }
-    }
-}
-
-[HarmonyPatch(typeof(play.day.BoothEnv), "clearTraveler")]
-static class BoothEnvPatch
-{
-    internal static play.day.BoothEnv? Env;
-    static void Prefix(play.day.BoothEnv __instance) => Env = __instance;
 }
