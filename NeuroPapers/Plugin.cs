@@ -16,8 +16,9 @@ public class Plugin : BasePlugin
 
         Neuro.Start();
         
-        foreach (var c in AccessTools.GetDeclaredConstructors(typeof(test.auto.AutoRoute)))
-        Log.LogInfo($"ROUTE ({string.Join(", ", c.GetParameters().Select(p => p.ParameterType.FullName))})");
+        
+        // foreach (var c in AccessTools.GetDeclaredConstructors(typeof(test.auto.AutoRoute)))
+        // Log.LogInfo($"ROUTE ({string.Join(", ", c.GetParameters().Select(p => p.ParameterType.FullName))})");
         // var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
         // var names = new[] { "AutoPlayer", "AutoTraveler", "AutoInput", "AutoEnv", "AutoGame", "Input" };
 
