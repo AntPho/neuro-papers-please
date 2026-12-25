@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Reference Include="$(GameDir)\BepInEx\core\*.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
   </ItemGroup>
 
   <Target Name="CopyPlugin" AfterTargets="Build">
