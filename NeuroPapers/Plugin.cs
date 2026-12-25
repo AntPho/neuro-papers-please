@@ -118,3 +118,16 @@ static class BoothEnvPatch
     internal static play.day.BoothEnv? Env;
     static void Prefix(play.day.BoothEnv __instance) => Env = __instance;
 }
+
+[HarmonyPatch(typeof(play.day.BoothEngine), "stampPaper")]
+static class StampPatch
+{
+    internal static play.day.BoothEngine? Engine;
+
+    static void Prefix(play.day.BoothEngine __instance, object[] __args)
+    {
+        Engine = __instance;
+        foreach (var a in __args)
+            Plugin.Logger.LogInfo($"STAMP {a?.GetType().FullName} = {a}");
+    }
+}
