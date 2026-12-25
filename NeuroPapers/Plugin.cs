@@ -13,7 +13,29 @@ public class Plugin : BasePlugin
     {
         Logger = Log;
         new Harmony("you.papers.neuro").PatchAll();
+
         Neuro.Start();
+        
+        foreach (var c in AccessTools.GetDeclaredConstructors(typeof(test.auto.AutoRoute)))
+        Log.LogInfo($"ROUTE ({string.Join(", ", c.GetParameters().Select(p => p.ParameterType.FullName))})");
+        // var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        // var names = new[] { "AutoPlayer", "AutoTraveler", "AutoInput", "AutoEnv", "AutoGame", "Input" };
+
+        // foreach (var type in AccessTools.GetTypesFromAssembly(Assembly.Load("Assembly-CSharp")))
+        // {
+        //     if (type.Namespace == "test.auto" && names.Contains(type.Name))
+        //         foreach (var c in AccessTools.GetDeclaredConstructors(type))
+        //             Log.LogInfo($"&&& NEW {type.Name}({string.Join(", ", c.GetParameters().Select(p => p.ParameterType.FullName))})");
+
+        //     foreach (var m in AccessTools.GetDeclaredMethods(type))
+        //     {
+        //         if (m.Name.StartsWith("__hx") || m.Name.StartsWith("set_")) continue;
+        //         var used = m.GetParameters().Select(p => p.ParameterType).Append(m.ReturnType);
+        //         if (!used.Any(t => names.Contains(t.Name))) continue;
+        //         var args = string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name));
+        //         Log.LogInfo($"&&& {type.FullName}: {m.ReturnType.Name} {m.Name}({args})");
+        //     }
+        // }
     }
 }
 
@@ -117,17 +139,4 @@ static class BoothEnvPatch
 {
     internal static play.day.BoothEnv? Env;
     static void Prefix(play.day.BoothEnv __instance) => Env = __instance;
-}
-
-[HarmonyPatch(typeof(play.day.BoothEngine), "stampPaper")]
-static class StampPatch
-{
-    internal static play.day.BoothEngine? Engine;
-
-    static void Prefix(play.day.BoothEngine __instance, object[] __args)
-    {
-        Engine = __instance;
-        foreach (var a in __args)
-            Plugin.Logger.LogInfo($"STAMP {a?.GetType().FullName} = {a}");
-    }
 }

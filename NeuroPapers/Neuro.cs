@@ -73,6 +73,7 @@ static class Neuro
                 var valid = name is "approve" or "deny";
                 var accepted = valid && waiting;
                 if (accepted) waiting = false;
+                if (accepted) Auto.Decisions.Enqueue(name == "approve");
 
                 Plugin.Logger.LogInfo($"DECISION {name} (accepted: {accepted})");
                 await Send("action/result", new {
