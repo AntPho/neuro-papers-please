@@ -1,20 +1,38 @@
-using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
+// THE CONNECTION WITH NEURO (or with Gary, Tony..., which pretend to be Neuro for testing).
+//
+// We talk over a websocket: a connection that stays open, so both sides can send messages at any time.
+// All messages are JSON text. The usual order is:
+//   we send "startup"            the game is running
+//   we send "actions/register"   these are the things you can do now
+//   we send "actions/force"      here is the situation, please pick one
+//   she sends "action"           my choice
+//   we send "action/result"      whether that choice was allowed
+//
+// "async" and "await": sending and receiving take time. "await" waits for that without freezing the
+// game: the function is put on hold and carries on when the answer is there.
 
-// First and Second are the facts to compare, for "inspect". Pay is what to pay for, for "end_day".
+using System.Net.WebSockets;  // the connection
+using System.Text;  // text <-> bytes
+using System.Text.Json;  // reading and writing JSON
+
+// One decision of Neuro. A "record" is a small class that only holds values.
+// First and Second are the facts to compare for "inspect", or what was picked for "give" and "shoot".
+// Pay is what to pay for, for "end_day".
 record Command(string Name, string? First = null, string? Second = null, string[]? Pay = null);
 
+// (static: there is only one connection, so other files write Neuro.Ask(...))
 static class Neuro
 {
     static readonly ClientWebSocket Socket = new();
+    // A lock lets only one task through at a time, so two messages can't get mixed up.
     static readonly SemaphoreSlim SendLock = new(1, 1);
-    static Task connected = Task.CompletedTask;
-    static volatile bool waiting;
-    static int asks;
-    static readonly SemaphoreSlim RegisterLock = new(1, 1);
-    static string[] registered = System.Array.Empty<string>();
+    static Task connected = Task.CompletedTask;  // finished once we are connected
+    static volatile bool waiting;  // she still has to answer. volatile = used by several threads
+    static int asks;  // how many questions we have asked
+    static readonly SemaphoreSlim RegisterLock = new(1, 1);  // the same kind of lock, for Register
+    static string[] registered = System.Array.Empty<string>();  // what she has been told she can do
 
+    // What each action does, in words. Neuro reads these when she chooses.
     static readonly Dictionary<string, string> Descriptions = new()
     {
         ["approve"] = "Stamp APPROVED, hand the papers back and let the traveller in.",
@@ -23,42 +41,63 @@ static class Neuro
             "the traveller is questioned.",
         ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records.",
         ["search"] = "Search the traveller with the scanner for hidden items.",
-        ["detain"] = "Have the guards arrest the traveller.",
+        ["detain"] = "Have the guards arrest the traveller, instead of approving or denying.",
+        ["give"] = "Hand one of your items to the person in front of you.",
+        ["keep"] = "Don't hand anything over for now, and see what they do.",
+        ["poison_passport"] = "Put the poison powder on the passport. It kills whoever touches it.",
+        ["shoot"] = "Unlock a gun and shoot from the booth.",
+        ["hold_fire"] = "Don't shoot. Leave it to the guards.",
         ["confiscate_passport"] = "Put the passport in the confiscation drawer instead of giving it back.",
         ["end_day"] = "Pay for the chosen things and go to sleep. Leave the list empty to pay for nothing."
     };
+    // Told to her when she tries to deny too early.
     public const string DenyRule = "You can only deny after an inspection has shown a discrepancy.";
     static volatile string[] allowed = System.Array.Empty<string>();         // actions in the current force
     static volatile Dictionary<string, Command> comparable = new();   // what "inspect" accepts
     static volatile Dictionary<string, int> bills = new();            // what "end_day" accepts, with the costs
-    static volatile int money;
+    static volatile int money;  // what she can spend in the evening
+    // What "give" and "shoot" accept: the names of their settings, and the values to pick from
+    static volatile Dictionary<string, Dictionary<string, string[]>> choices = new();
 
+    // Called once by Plugin.cs when the game starts.
     public static void Start() => connected = Connect();
 
+    // Connects and says hello.
     static async Task Connect()
     {
+        // Port 8000 on this computer, unless the environment variable names another address.
         var url = Environment.GetEnvironmentVariable("NEURO_SDK_WS_URL") ?? "ws://localhost:8000";
         await Socket.ConnectAsync(new Uri(url), CancellationToken.None);
         await Send("startup", new { });
-        _ = Listen();
+        _ = Listen();  // start listening, but don't wait for it ("_ =" means: ignore the result)
     }
 
     // Asks Neuro to pick one of the actions. Only those are registered while she decides.
+    //   state       = the situation: papers, rules, conversation
+    //   query       = the question
+    //   actions     = the names of what she may pick
+    //   comparisons = what "inspect" can compare
+    //   toPay, credits, toChoose = only for the evening, and for "give" and "shoot"
     public static async void Ask(string state, string query, List<string> actions, Dictionary<string, Command> comparisons,
-        Dictionary<string, int>? toPay = null, int credits = 0)
+        Dictionary<string, int>? toPay = null, int credits = 0,
+        Dictionary<string, Dictionary<string, string[]>>? toChoose = null)
     {
         try
         {
-            await connected;
+            await connected;  // in case we aren't connected yet
+            // Remember what is allowed, to check her answer in Listen().
             comparable = comparisons;
             bills = toPay ?? new();
             money = credits;
+            choices = toChoose ?? new();
             await Register(actions, comparisons.Keys.ToArray());
             allowed = actions.ToArray();
-            var ask = ++asks;
+            var ask = ++asks;  // the number of this question
             waiting = true;
+            // ephemeral_context: she doesn't have to remember all this text after answering.
             await Send("actions/force", new { state, query, ephemeral_context = true, action_names = allowed });
 
+            // Only a warning in the log, in case no answer comes. "ask == asks": it is still the same question.
             await Task.Delay(20_000);
             if (waiting && ask == asks)
                 Plugin.Logger.LogWarning("Neuro: no answer after 20 s. Check that Gary isn't paused, e.g. because " +
@@ -72,21 +111,25 @@ static class Neuro
     public static async void Cancel()
     {
         waiting = false;
-        try { await Register(new(), System.Array.Empty<string>()); }
+        try { await Register(new(), System.Array.Empty<string>()); }  // no actions any more
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 
     // Replaces all registered actions with these
     static async Task Register(List<string> actions, string[] comparisons)
     {
-        await RegisterLock.WaitAsync();
+        await RegisterLock.WaitAsync();  // wait for our turn
         try
         {
+            // First take away the old actions...
             if (registered.Length > 0) await Send("actions/unregister", new { action_names = registered });
             registered = actions.ToArray();
             if (registered.Length == 0) return;
+            // ...then send the new ones. A "schema" describes what has to be filled in with an action.
+            // "name switch" picks the right description for each action:
             await Send("actions/register", new { actions = actions.Select(name => name switch
             {
+                // inspect: pick one comparison ("enum" = a list to pick from)
                 "inspect" => new {
                     name,
                     description = Descriptions[name],
@@ -96,6 +139,7 @@ static class Neuro
                         required = new[] { "compare" }
                     }
                 },
+                // end_day: a list with any number of bills
                 "end_day" => new {
                     name,
                     description = Descriptions[name],
@@ -108,12 +152,24 @@ static class Neuro
                         required = new[] { "pay" }
                     }
                 },
+                // give and shoot: pick one value for each setting
+                _ when choices.TryGetValue(name, out var settings) => new {
+                    name,
+                    description = Descriptions[name],
+                    schema = new {
+                        type = "object",
+                        properties = settings.ToDictionary(s => s.Key, s => new { type = "string", @enum = s.Value }),
+                        required = settings.Keys.ToArray()
+                    }
+                },
+                // everything else: only a name, nothing to fill in
                 _ => (object)new { name, description = Descriptions[name] }
             }).ToArray() });
         }
-        finally { RegisterLock.Release(); }
+        finally { RegisterLock.Release(); }  // always, also after an error
     }
 
+    // Sends one message, as JSON.
     static async Task Send(string command, object data)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { command, game = "Papers, Please", data });
@@ -122,13 +178,15 @@ static class Neuro
         finally { SendLock.Release(); }
     }
 
+    // Waits for messages from Neuro for as long as the connection is open.
     static async Task Listen()
     {
-        var buffer = new byte[4096];
+        var buffer = new byte[4096];  // room for 4096 bytes at a time
         try
         {
             while (Socket.State == WebSocketState.Open)
             {
+                // A long message comes in parts: put them together until it is complete.
                 using var message = new MemoryStream();
                 WebSocketReceiveResult part;
                 do
@@ -138,33 +196,39 @@ static class Neuro
                 } while (!part.EndOfMessage);
                 if (part.MessageType == WebSocketMessageType.Close) break;
 
+                // Text -> JSON.
                 using var json = JsonDocument.Parse(Encoding.UTF8.GetString(message.ToArray()));
                 var root = json.RootElement;
-                if (root.GetProperty("command").GetString() != "action") continue;
+                if (root.GetProperty("command").GetString() != "action") continue;  // we only care about her choices
 
                 var data = root.GetProperty("data");
-                var id = data.GetProperty("id").GetString();
+                var id = data.GetProperty("id").GetString();  // must be sent back with the result
                 var name = data.GetProperty("name").GetString();
                 var command = new Command(name ?? "");
+                // Is it allowed? error stays null if everything is fine.
                 var error = !waiting || allowed.Contains(name) ? null
                     : name == "deny" ? DenyRule : "That action isn't available right now.";
+                // Actions with something to fill in: check that too. "ref" lets the function change our command.
                 if (waiting && error == null && name == "inspect") error = ParseInspect(data, ref command);
                 if (waiting && error == null && name == "end_day") error = ParsePay(data, ref command);
+                if (waiting && error == null && choices.TryGetValue(name ?? "", out var settings))
+                    error = ParseChoice(data, settings, ref command);
 
                 var accepted = waiting && error == null;
                 if (accepted)
                 {
                     waiting = false;
-                    Auto.Decisions.Enqueue(command);
+                    Auto.Decisions.Enqueue(command);  // Auto.Tick() picks it up in the next frame
                 }
 
                 Plugin.Logger.LogInfo($"DECISION {command} (accepted: {accepted}) {error}");
+                // Tell her whether it worked.
                 await Send("action/result", new {
                     id,
                     success = error == null, // false makes Neuro try again
                     message = error ?? (accepted ? "Decision received." : "There is nothing to decide right now.")
                 });
-                if (accepted) await Register(new(), System.Array.Empty<string>());
+                if (accepted) await Register(new(), System.Array.Empty<string>());  // she has chosen, so take the actions away
             }
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
@@ -173,6 +237,7 @@ static class Neuro
     // Looks up what to compare. Returns an error message, or null if it is fine.
     static string? ParseInspect(JsonElement data, ref Command command)
     {
+        // What she filled in is itself JSON, as text inside the message. So read it once more.
         try
         {
             using var args = JsonDocument.Parse(data.GetProperty("data").GetString() ?? "");
@@ -184,14 +249,37 @@ static class Neuro
         catch (Exception) { return "Inspecting needs a comparison from the list."; }
     }
 
+    // Reads what was picked for "give" or "shoot". Returns an error message, or null if it is fine.
+    static string? ParseChoice(JsonElement data, Dictionary<string, string[]> settings, ref Command command)
+    {
+        try
+        {
+            using var args = JsonDocument.Parse(data.GetProperty("data").GetString() ?? "");
+            var picked = new List<string>();
+            // Check every setting: is it there, and is the value on the list?
+            foreach (var (setting, values) in settings)
+            {
+                var value = args.RootElement.GetProperty(setting).GetString() ?? "";
+                if (!values.Contains(value)) return $"'{value}' isn't possible. Pick one of: {string.Join(", ", values)}.";
+                picked.Add(value);
+            }
+            // "with" makes a copy with some values changed. Second stays null if there is only one setting.
+            command = command with { First = picked[0], Second = picked.ElementAtOrDefault(1) };
+            return null;
+        }
+        catch (Exception) { return $"This needs: {string.Join(", ", settings.Keys)}."; }
+    }
+
     // Checks what to pay for. Returns an error message, or null if it is fine.
     static string? ParsePay(JsonElement data, ref Command command)
     {
         try
         {
             using var args = JsonDocument.Parse(data.GetProperty("data").GetString() ?? "");
+            // The list she sent, without doubles.
             var pay = args.RootElement.GetProperty("pay").EnumerateArray().Select(p => p.GetString() ?? "").Distinct().ToArray();
             if (pay.FirstOrDefault(p => !bills.ContainsKey(p)) is { } unknown) return $"'{unknown}' isn't on the list.";
+            // Add up the costs and see if she can afford it.
             var cost = pay.Sum(p => bills[p]);
             if (pay.Length > 0 && cost > money) return $"That costs {cost}, but you only have {money}. Pick less.";
             command = command with { Pay = pay };

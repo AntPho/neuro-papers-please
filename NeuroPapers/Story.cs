@@ -1,0 +1,86 @@
+// NEURO'S MEMORY of special visitors.
+//
+
+using System.Text.Json;
+
+// Remembers visitors who came to talk, such as the guard who shares his bonus or an agent with a
+// mission, so Neuro can think about it when a later traveller arrives. It holds only what was said
+// or shown in the booth, and what she did. Kept in a file, because the game may be closed in between.
+static class Story
+{
+    // One memory: on which day, and what happened.
+    record Memory(int Day, string Text);
+
+    // How many memories Neuro gets to see, and how many letters of each.
+    const int Shown = 10, MaxLength = 700;
+
+    // Where they are kept. The environment variable is for tests, so those use a file of their own.
+    static readonly string FileName = Environment.GetEnvironmentVariable("NEURO_STORY_FILE")
+        ?? Path.Combine(BepInEx.Paths.ConfigPath, "neuro-story.json");
+    static readonly List<Memory> memories = Load();  // read from the file when the game starts
+    static readonly Dictionary<string, List<string>> notes = new(); // notes this visitor put on the desk
+    static readonly List<string> done = new();                      // what Neuro did
+    static int day;  // today
+
+    // A day can be played again: forget what happened from this day on
+    public static void NewDay(int id)
+    {
+        // Forget today and later, and start with empty notes.
+        day = id;
+        memories.RemoveAll(m => m.Day >= day);
+        notes.Clear();
+        done.Clear();
+        Save();
+    }
+
+    // Remembers a line that was on a note. Called by Desk.cs, which may see the same line many times.
+    public static void Note(string paper, string line)
+    {
+        if (!notes.TryGetValue(paper, out var lines)) notes[paper] = lines = new();  // first line of this note: make a list
+        // Turn line breaks and double spaces into single spaces.
+        line = string.Join(" ", line.Split(new[] { '\n', '\r', ' ' }, StringSplitOptions.RemoveEmptyEntries));
+        if (!lines.Contains(line)) lines.Add(line);
+    }
+
+    // Remembers what Neuro did with this visitor, such as "approve" or "gave ...".
+    public static void Did(string text) => done.Add(text);
+
+    // Call when a visitor is gone. Ordinary travellers aren't worth remembering.
+    // said = the conversation. remarkable = worth remembering (decided in Auto.cs).
+    public static void Finish(List<string> said, bool remarkable)
+    {
+        if (remarkable && said.Count > 0)
+        {
+            // Everything in one text: what was said, what the notes said, and what Neuro did.
+            var text = string.Join(" / ", said);
+            foreach (var (paper, lines) in notes) text += $" / {paper}: {string.Join(" ", lines)}";
+            if (text.Length > MaxLength) text = text[..MaxLength] + "...";  // [..n] = the first n letters
+            if (done.Count > 0) text += $" [You: {string.Join(", ", done)}]";
+            memories.Add(new Memory(day, text));
+            Plugin.Logger.LogInfo($"STORY day {day}: {text}");
+            Save();
+        }
+        // Ready for the next visitor.
+        notes.Clear();
+        done.Clear();
+    }
+
+    // The memories as text for Neuro, or nothing if there are none.
+    public static string Text() => memories.Count == 0 ? "" :
+        "## What you remember of earlier visitors\n" +
+        string.Concat(memories.TakeLast(Shown).Select(m => $"- Day {m.Day}: {m.Text}\n"));
+
+    // Reads the memories from the file.
+    static List<Memory> Load()
+    {
+        try { return JsonSerializer.Deserialize<List<Memory>>(File.ReadAllText(FileName)) ?? new(); }
+        catch (Exception) { return new(); } // nothing remembered yet
+    }
+
+    // Writes them to the file.
+    static void Save()
+    {
+        try { File.WriteAllText(FileName, JsonSerializer.Serialize(memories)); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"STORY not saved: {e.Message}"); }
+    }
+}

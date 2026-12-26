@@ -1,22 +1,27 @@
+// THE START OF THE MOD. BepInEx (the mod loader) finds this class and calls Load() once at launch.
 using System.Reflection;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 
+// Tells BepInEx who we are: a unique id, a name and a version.
 [BepInPlugin("you.papers.neuro", "Neuro Papers", "0.1.0")]
 public class Plugin : BasePlugin
 {
+    // Writes to BepInEx/LogOutput.log. All files use this one.
     internal static ManualLogSource Logger = null!;
 
+    // Runs once, when the game starts.
     public override void Load()
     {
         Logger = Log;
-        new Harmony("you.papers.neuro").PatchAll();
+        new Harmony("you.papers.neuro").PatchAll();  // switch on every [HarmonyPatch] in this project
 
-        Neuro.Start();
+        Neuro.Start();  // connect to Neuro
         
         
+        // Old code, switched off: it was used to find out how the game's auto-player works.
         // foreach (var c in AccessTools.GetDeclaredConstructors(typeof(test.auto.AutoRoute)))
         // Log.LogInfo($"ROUTE ({string.Join(", ", c.GetParameters().Select(p => p.ParameterType.FullName))})");
         // var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -40,12 +45,14 @@ public class Plugin : BasePlugin
     }
 }
 
+// Only for exploring, not used while playing: writes all values of an object to the log.
 static class Dump
 {
     public static void Object(string label, object? obj)
     {
         if (obj == null) return;
         Plugin.Logger.LogInfo($"--- {label} ---");
+        // Which ones: public, belonging to an object, and made by this class itself.
         var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         foreach (var p in obj.GetType().GetProperties(flags))
         {
@@ -55,9 +62,10 @@ static class Dump
     }
 }
 
+// Only for exploring, not used while playing: writes what an object can do to the log.
 static class Members
 {
-    static readonly HashSet<string> Seen = new();
+    static readonly HashSet<string> Seen = new();  // so every type is listed only once
 
     public static void List(object? obj)
     {
@@ -77,6 +85,7 @@ static class Members
     }
 }
 
+// Runs after the game puts a new traveller in the booth. __0 is that traveller (null = nobody).
 [HarmonyPatch(typeof(play.day.booth.TravelerEnt), "setTraveler")]
 static class NewTravelerPatch
 {
