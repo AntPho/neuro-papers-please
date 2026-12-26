@@ -52,9 +52,6 @@ static class Auto
     static readonly HashSet<string> unusable = new();          // facts that couldn't be clicked
     static readonly Dictionary<string, bool> glanced = new();  // checks she gets for free, decided once each
     static readonly System.Random random = new();
-    // How often she notices something without inspecting it: 0 = never, 1 = always
-    const double GlanceChance = 1;                           // things that are fine
-    const double GlanceWrongChance = 1;                      // things that are wrong
     static bool asking, sawWorking;                // waiting for the papers, then ask Neuro
     static long workingSince, quietSince;
     static bool pending;                           // Neuro is deciding
@@ -122,10 +119,10 @@ static class Auto
     static int updates, lastFrame;
     static long nextStat;
 
-    // TESTING ONLY: set to false for normal speed.
+    // TESTING ONLY, a setting in NeuroPapers.cfg. Off = normal speed.
     // Brings the old speed bug back on purpose: every frame counts as 1/20 s, so the whole game
     // runs 3x too fast at 60 FPS, and the mouse with it.
-    const bool FastTest = true;
+    static bool FastTest => Settings.FastTest;
 
     // Waiting times are written in game time. This turns them into real time.
     internal static long Ms(long gameTime) => FastTest ? gameTime / 3 : gameTime;
@@ -591,7 +588,7 @@ static class Auto
         // A missing paper that was handed over after all is no reason to deny any more
         bool ClearedUp(Inspector i) => Desk.IsHere(i.First, facts) || Desk.IsHere(i.Second, facts);
         // They said something wrong, but corrected it when they were questioned
-        bool Corrected(Inspector i) => Desk.IsCorrected(env, i.First, i.Second, facts);
+        bool Corrected(Inspector i) => Desk.IsCorrected(env!, i.First, i.Second, facts);
         // "All Kolechians must be searched" shows up as a discrepancy, but it only asks for a search
         bool OnlySearch(Inspector i) => Desk.IsSearchRule(i.First) || Desk.IsSearchRule(i.Second);
         var searched = facts.Any(f => f.StartsWith("Photo/"));  // there are photos of a search
@@ -712,7 +709,7 @@ static class Auto
             // Roll the dice only once per check, so the answer stays the same when we ask again.
             if (!glanced.TryGetValue(name, out var noticed))
                 glanced[name] = noticed = name.Contains("Expiration") ||
-                    random.NextDouble() < (wrong ? GlanceWrongChance : GlanceChance);
+                    random.NextDouble() < (wrong ? Settings.GlanceWrongChance : Settings.GlanceChance);
             if (!noticed) continue;
 
             if (wrong)

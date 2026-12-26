@@ -16,6 +16,7 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         Logger = Log;
+        Settings.Load();  // before the patches, which need them
         new Harmony("you.papers.neuro").PatchAll();  // switch on every [HarmonyPatch] in this project
 
         Neuro.Start();  // connect to Neuro

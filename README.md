@@ -1,1 +1,101 @@
-# neuro-papers-please
+# Neuro Papers, Please
+
+A mod that lets [Neuro-sama](https://github.com/VedalAI/neuro-sdk) (or another AI) play **Papers, Please**.
+
+The AI reads the papers as text and picks what to do. The mod then does it on screen with a fake mouse, like a real player: inspecting, stamping, calling the next person and paying the bills in the evening.
+
+> **Work in progress.** Tested mostly on the first days of the story.
+
+## How to run
+
+You need Windows and **Papers, Please** on Steam.
+
+1. **Install the mod:** download `NeuroPapers-<version>.zip` from [Releases](https://github.com/AntPho/neuro-papers-please/releases) and extract it into the game folder, next to `PapersPlease.exe`. BepInEx, the mod loader, is included.
+2. **Start a Neuro server** on port 8000, such as [Gary](https://github.com/Govorunb/gary), [Tony](https://github.com/Pasu4/neuro-api-tony) or Randy.
+3. **Start the game.** The first start takes longer than normal and needs internet, because BepInEx has to prepare the game for mods.
+
+The mod loads your latest save and starts working. If you have no save yet, start a new story yourself.
+
+- **Back up your saves first**, because the mod plays on them: `%APPDATA%\3909\PapersPlease`
+- To find the game folder: right-click the game in Steam > Manage > Browse local files.
+- To uninstall, remove `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `changelog.txt`, `NeuroPapers-LICENSE.txt`, `dotnet` and `BepInEx` from the game folder.
+
+## Settings
+
+The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Restart the game after changing it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GlanceChance` | 1 | How often the AI is told that something looks fine without inspecting it. 0 = never, 1 = always. |
+| `GlanceWrongChance` | 1 | The same for things that look wrong. Lower is harder and fairer. |
+| `FastTest` | false | Runs the game about 3x too fast, for testing. |
+
+The mod connects to `ws://localhost:8000`, or to the address in the `NEURO_SDK_WS_URL` environment variable.
+
+## Problems
+
+Look in `BepInEx\LogOutput.log` first. Lines from the mod contain `Neuro Papers`.
+
+| Problem | What to do |
+|---|---|
+| `Unable to connect` | Start the Neuro server before the game, then restart the game. |
+| `no answer after 20 s` | The server is paused, or its AI has reached a limit. Free OpenRouter models have a daily limit, and five days in the game take about 80 requests. |
+| No `Neuro Papers` lines | Check that `BepInEx\plugins\NeuroPapers.dll` is in the game folder. |
+
+---
+
+## Building from source
+
+You need the .NET SDK 6 or newer, and the game with BepInEx in it. The easiest way is to do steps 1 and 3 above first: the first start makes the files in `BepInEx\interop` that the build needs.
+
+1. Clone this repository.
+2. Set `GameDir` in [NeuroPapers.csproj](NeuroPapers/NeuroPapers.csproj) to your game folder.
+3. Close the game and build. This also copies the mod into the game:
+
+   ```
+   dotnet build NeuroPapers/NeuroPapers.csproj
+   ```
+
+To make the zip for a release, run `powershell -ExecutionPolicy Bypass -File make-release.ps1`. It ends up in the `release` folder.
+
+## Testing on copied saves
+
+Copy your saves somewhere else and start the game on the copy, in PowerShell from the game folder:
+
+```powershell
+$env:NEURO_TEST_DAY = "9"
+$env:NEURO_STORY_FILE = "C:\temp\test-story.json"
+.\PapersPlease.exe nosteam savedir C:\temp\copied-saves
+```
+
+| Environment variable | What it does |
+|---|---|
+| `NEURO_TEST_DAY` | Loads the save of this day instead of the latest one |
+| `NEURO_SKIP_DAY` | Jumps to this day right after loading |
+| `NEURO_SKIP_TRAVELER` | Jumps to a visitor by the game's own name, such as `RESISTER` |
+| `NEURO_STORY_FILE` | Where the memory of special visitors is kept |
+
+## The code
+
+Start with `Tick` in `Auto.cs`: it runs every frame and calls everything else.
+
+| File | What it does |
+|---|---|
+| `Plugin.cs`, `Settings.cs` | Start the mod, read the settings |
+| `Auto.cs` | Main loop: decides what to do next and moves the fake mouse |
+| `Neuro.cs` | Connection with Neuro: questions and decisions |
+| `Desk.cs` | Turns the papers in the booth into text |
+| `Inspector.cs` | Compares two facts in inspect mode |
+| `PaperReader.cs` | Opens notes and turns photos over |
+| `Shooter.cs` | Shooting during attacks |
+| `Night.cs` | The bills in the evening |
+| `Menu.cs` | Title screen, loading a save, newspaper |
+| `Story.cs` | Remembers special visitors |
+
+The AI should only get what a player could see. The hints in the settings are the one exception.
+
+## License
+
+[MIT](LICENSE). The zip also contains [BepInEx](https://github.com/BepInEx/BepInEx), which has its own license (LGPL-2.1).
+
+This is a fan project, not made by the makers of Papers, Please or Neuro-sama.

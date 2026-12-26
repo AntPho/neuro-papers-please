@@ -12,7 +12,7 @@
     <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
   </ItemGroup>
 
-  <Target Name="CopyPlugin" AfterTargets="Build">
+  <Target Name="CopyPlugin" AfterTargets="Build" Condition="'$(CopyToGame)' != 'false'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\BepInEx\plugins" />
   </Target>
 
