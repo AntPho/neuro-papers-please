@@ -18,6 +18,13 @@ class PaperReader
     int tidied, dragged;  // how often we moved other papers away, and this one to the middle
     bool allSides;  // it has more sides than those with text, such as a photo: look at every one
 
+    readonly bool aside;  // leave the other papers on the desk, instead of putting them away first
+    // Put it more to the right, so there is room for the wanted list. The game puts that at the left.
+    public bool Right { get; init; }
+
+    // The page it should be open on at the end, such as "criminals". Empty = doesn't matter
+    public string EndOn { get; init; } = "";
+
     // Which item this is. Others can read it, but not change it.
     public string Id { get; }
     // Whether it could be put on the desk
@@ -26,8 +33,8 @@ class PaperReader
     public bool Turned => seen.Count > 1;
 
     // "Constructor": runs when Auto.cs writes new PaperReader(...).
-    public PaperReader(AutoEnv env, AutoInput input, string id, int look = 1500) =>
-        (this.env, this.input, Id, this.look) = (env, input, id, look);
+    public PaperReader(AutoEnv env, AutoInput input, string id, int look = 1500, bool aside = false) =>
+        (this.env, this.input, Id, this.look, this.aside) = (env, input, id, look, aside);
 
     // Whether there is another page to look at
     public static bool HasMore(AutoEnv env, play.day.booth.Paper paper) => !string.IsNullOrEmpty(NextLink(env, paper));
@@ -65,7 +72,12 @@ class PaperReader
         }
         // Turn to the next page, by clicking or dragging like a player would.
         var unread = Auto.UnreadPages(paper);
-        if (!allSides && unread.Count == 0) return true;  // nothing new on the other pages
+        if (!allSides && unread.Count == 0)  // nothing new on the other pages
+        {
+            var end = EndOn == "" ? -1 : paper.def.findPageIndex(EndOn);
+            if (end < 0 || end == paper.pageIndex) return true;
+            unread.Add(end);  // go there
+        }
         var link = allSides ? NextLink(env, paper) : LinkTo(paper, unread);
         if (string.IsNullOrEmpty(link)) return true;
         // The auto-player confuses the two page corners, so point it to the right one.
@@ -109,7 +121,7 @@ class PaperReader
     bool Open(play.day.booth.Paper paper)
     {
         // First put away what is lying around, so there is room, also with six papers.
-        if (dragged == 0 && tidied < 8 && env.getNextDeskItemCleanupDrag() is { } tidy)
+        if (!aside && dragged == 0 && tidied < 8 && env.getNextDeskItemCleanupDrag() is { } tidy)
         {
             tidied++;
             input.run(tidy.toInputAction(0, null!));
@@ -119,7 +131,7 @@ class PaperReader
         var item = paper.deskItem;
         var desk = env.layout.desk;
         var size = item.autoGetSizeForPlacement(data.DeskItemPlacement.INNER);
-        var middle = new app.vis.PointData(desk.x + (desk.w - size.x) / 2, env.layout.booth.y + desk.y + (desk.h - size.y) / 2);
+        var middle = new app.vis.PointData(desk.x + (desk.w - size.x) * (Right ? 0.85 : 0.5), env.layout.booth.y + desk.y + (desk.h - size.y) / 2);
         if (dragged < 3 && env.getDeskItemMoveToInnerDrag(item, middle, null!) is { } drag)
         {
             dragged++;

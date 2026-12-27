@@ -4,6 +4,8 @@ A mod that lets [Neuro-sama](https://github.com/VedalAI/neuro-sdk) (or another A
 
 The AI reads the papers as text and picks what to do. The mod then does it on screen with a fake mouse, like a real player: inspecting, stamping, calling the next person and paying the bills in the evening.
 
+The AI opens every document itself. If it does nothing for a while, the mod opens the rest and it has to choose. It can approve or deny whenever it wants, but if it denies someone without having found a discrepancy, the mod warns it once about the fine and it has to choose again. The mod never tells it whether a person is allowed in.
+
 > **Work in progress.** Tested mostly on the first days of the story.
 
 ## Custom characters
@@ -27,7 +29,7 @@ You need Windows and **Papers, Please** on Steam.
 
 **Press F8 to play yourself**, and F8 again to give control back to the AI. This works everywhere, also in the menus.
 
-The mod loads your latest save and starts working, up to the end of the story. If you have no save yet, start a new story yourself.
+The mod loads your latest save and starts working, up to the end of the story. If you have no save yet, it starts a new story.
 
 - **Back up your saves first**, because the mod plays on them: `%APPDATA%\3909\PapersPlease`
 - To find the game folder: right-click the game in Steam > Manage > Browse local files.
@@ -56,8 +58,9 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 |---|---|---|
 | `StartPlaying` | true | Whether the AI takes control when the game starts. With false, you play until you press the key. |
 | `SwitchKey` | F8 | The key that switches between you and the AI. |
-| `FreeActions` | true | The AI hears what is new and acts when it wants. If it does nothing it gets a reminder, and then it has to choose. With false, it has to choose right away every time. |
-| `NudgeSeconds` | 12 | Seconds until the reminder, and again as long until it has to choose. |
+| `FreeActions` | true | The AI hears what is new and acts when it wants. If it does nothing it is poked now and then, and in the end it has to choose. With false, it has to choose right away every time. |
+| `PokeSeconds` | 4 | About how many seconds between two pokes. Every poke can cost an AI request, so use more seconds with a free model. |
+| `ForceSeconds` | 20 | Seconds without an action until it has to choose. Only counts while it can act. |
 | `FastTest` | false | Runs the game about 3x too fast, for testing. |
 
 The mod connects to `ws://localhost:8000`, or to the address in the `NEURO_SDK_WS_URL` environment variable.
@@ -122,10 +125,11 @@ Start with `Tick` in `Auto.cs`: it runs every frame and calls everything else.
 | `Inspector.cs` | Compares two facts in inspect mode |
 | `PaperReader.cs` | Opens papers on the desk and turns their pages |
 | `Shooter.cs` | Shooting during attacks |
+| `Outside.cs` | Tells the AI what can be seen outside during an attack |
 | `Bomb.cs` | Disarming the time bomb of day 15 |
 | `Looks.cs` | Describes the traveller, photos and seals in words |
 | `Night.cs` | The bills in the evening |
-| `Menu.cs` | Title screen, loading a save, newspaper |
+| `Menu.cs` | Title screen, loading a save or starting a new story, newspaper |
 | `Story.cs` | Remembers special visitors |
 
 The AI only knows what has been on screen, from that moment on. It gets the text of a paper when the paper is opened on the desk, and hears what people say as they say it. It can open the rulebook again to check the rules. Pictures are described in words, such as "looks like a woman, about 170 cm tall" or "this photo looks different from the person". Wrong dates, names, numbers and cities it has to find itself.

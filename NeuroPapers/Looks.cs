@@ -33,8 +33,8 @@ static class Looks
             return status == null ? null : status.getTag() switch
             {
                 "NONE" => NoSeal,
-                "INCORRECT" => "(seal, it looks different from the ones in the rulebook)",
-                _ => "(seal, it looks like one from the rulebook)"
+                "INCORRECT" => "(seal, it looks different from the rulebook)",
+                _ => "(seal, it looks the same as in the rulebook)"
             };
         }
         if (value != "(picture)") return null;
@@ -51,8 +51,8 @@ static class Looks
         };
         if (fact == "Face") return Photo(boothEnv, path, traveler) switch
         {
-            true => "(photo, looks like the person in front of you)",
-            false => "(photo, looks different from the person in front of you)",
+            true => "(photo, it shows the same face as the person in front of you)",
+            false => "(photo, it shows a different face than the person in front of you)",
             null => null
         };
         return null;

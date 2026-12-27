@@ -1,0 +1,42 @@
+// WHAT HAPPENS OUTSIDE: attacks on the border.
+//
+
+using HarmonyLib;  // changes the game while it runs
+
+// On the first days Neuro has no gun, so she isn't asked anything during an attack. These patches tell her what
+// can be seen outside. Harmony runs a Postfix right after the function of the game with that name.
+[HarmonyPatch(typeof(play.day.border.Border))]
+static class OutsidePatches
+{
+    [HarmonyPostfix, HarmonyPatch("sendRunner")]
+    static void Runner() => Auto.Outside("Somebody climbs over the wall and runs towards the guards!");
+
+    [HarmonyPostfix, HarmonyPatch("sendRunnerShot")]
+    static void RunnerShot() => Auto.Outside("Somebody climbs over the wall and runs towards the guards!");
+
+    [HarmonyPostfix, HarmonyPatch("sendBikeAttack")]
+    static void Bike() => Auto.Outside("Attackers come on a motorbike!");
+
+    [HarmonyPostfix, HarmonyPatch("sendBikeAttackShot")]
+    static void BikeShot() => Auto.Outside("Attackers come on a motorbike!");
+
+    [HarmonyPostfix, HarmonyPatch("sendBikeRunner")]
+    static void BikeRunner() => Auto.Outside("Attackers come on a motorbike, and somebody runs towards the guards!");
+
+    [HarmonyPostfix, HarmonyPatch("sendTruck")]
+    static void Truck() => Auto.Outside("A truck drives at the border at full speed!");
+
+    [HarmonyPostfix, HarmonyPatch("throwGrenade")]
+    static void Grenade() => Auto.Outside("An attacker throws a bomb!");
+
+    [HarmonyPostfix, HarmonyPatch("spawnExplosion")]
+    static void Explosion() => Auto.Outside("There is an explosion!");
+
+    // The game only gives the name of the line here. This is the only one that people outside shout.
+    [HarmonyPostfix, HarmonyPatch("showPersonSpeech")]
+    static void Speech(string __1)
+    {
+        Plugin.Logger.LogInfo($"OUTSIDE speech {__1}");
+        if (__1 == "border_bomber") Auto.Outside("Somebody outside shouts: FOR KOLECHIA!");
+    }
+}

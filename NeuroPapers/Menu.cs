@@ -37,7 +37,9 @@ static class Menu
         if (screen == null) return null;
         if (screen.TryCast<NightScreen>() is { } night) return Night.Next(night);  // the evening has its own file
 
-        if (screen.TryCast<EndScreen>() is { intro: { } story } && ReadEnding(screen, story, now) is { } turn) return turn;
+        if (screen.TryCast<EndScreen>() is { intro: { } story } && ReadPages(screen, story, now, "ends") is { } turn) return turn;
+        // A new game starts with pages like that too
+        if (screen.TryCast<IntroScreen>() is { intro: { } start }) return ReadPages(screen, start, now, "begins");
 
         // Any click skips the title animation
         if (launching && screen.TryCast<TitleScreen>() is { rising: true, skipped: false })
@@ -92,8 +94,9 @@ static class Menu
     // After the last page the number goes up once more, and the statistics appear.
     static bool ReadAll(Intro? story) => story == null || story.pageIndex >= story.pages.length;
 
-    // The ending: pictures with text, which appears letter by letter. Reads every page and clicks "next".
-    static test.auto.Action? ReadEnding(GameScreen screen, Intro story, long now)
+    // The start and the end of the story: pictures with text, which appears letter by letter. Reads every page and clicks "next".
+    // what = "begins" or "ends"
+    static test.auto.Action? ReadPages(GameScreen screen, Intro story, long now, string what)
     {
         var next = story.nexButton;
         if (ReadAll(story)) return null;
@@ -108,8 +111,8 @@ static class Menu
         if (pageUntil == 0)
         {
             var text = story.textField.get_text().Replace("<br>", " ").Replace("\n", " ").Trim();
-            Log($"ending, page {page + 1}: {text}");
-            if (text != "") Neuro.Tell($"The story ends: {text}");
+            Log($"the story {what}, page {page + 1}: {text}");
+            if (text != "") Neuro.Tell($"The story {what}: {text}", silent: what == "begins");
             pageUntil = now + Auto.Ms(ReadPage + ReadLetter * text.Length);
         }
         if (now < pageUntil) return null;
@@ -170,15 +173,20 @@ static class Menu
 
         // For testing: NEURO_TEST_DAY=9 loads the save of day 9 instead of the latest one
         var testDay = Environment.GetEnvironmentVariable("NEURO_TEST_DAY");
+        Button? fresh = null;  // the button for a new game
+        var saves = 0;
         // Look through the saves for the right one.
         for (var i = 0; i < load.loadButtons.length; i++)
         {
             var save = load.loadButtons.__get(i)?.TryCast<LoadButton>();
+            if (save?.saveNode?.header?.id == "NEW") fresh = save.button;
+            else saves++;
             if (save?.saveNode is { header: not null } node &&
                 (testDay == null ? node.latest : $"{node.header.day}" == testDay))
                 return ($"latest save (day {node.header.day}, {node.header.id})", save.button);
         }
-        return ("", null); // no save yet: leave starting a new story to the player
+        // No save at all: start a new story. If there are saves, that is for the player to do.
+        return fresh != null && saves == 0 && testDay == null ? ("new game", fresh) : ("", null);
     }
 
     // A button that can be seen and clicked. The game's own lookup also finds hidden ones.

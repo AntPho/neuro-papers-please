@@ -16,7 +16,8 @@ using System.Text;  // text <-> bytes
 using System.Text.Json;  // reading and writing JSON
 
 // One decision of Neuro. A "record" is a small class that only holds values.
-// First and Second are the facts to compare for "inspect", or what was picked for "give" and "shoot".
+// First and Second are what was picked: the fact for "inspect" and "compare_with", the item for "give" and "return_item", the gun and
+// target for "shoot".
 // Pay is what to pay for, for "end_day". Wires is the order to cut them in, for "cut_wires".
 record Command(string Name, string? First = null, string? Second = null, string[]? Pay = null, string[]? Wires = null);
 
@@ -34,22 +35,28 @@ static class Neuro
     // What she can fill in as the result of her check, for "approve".
     const string Fine = "nothing is wrong", Wrong = "something is wrong";
     static readonly SemaphoreSlim RegisterLock = new(1, 1);  // the same kind of lock, for Register
-    static string[] registered = System.Array.Empty<string>();  // what she has been told she can do
+    static readonly Dictionary<string, string> registered = new();  // what she has been told she can do, with the JSON of each
+    // Reading the rulebook doesn't answer a question, and can be done between two people too.
+    const string Book = "check_rulebook";
+    static volatile bool book;  // whether she can do that now
+    static volatile bool hurry;  // this question can't wait for the rulebook: an attack, the bomb, the second half of inspect
+    static string[] Available => book && !hurry ? allowed.Append(Book).ToArray() : allowed;
 
     // What each action does, in words. Neuro reads these when she chooses.
     static readonly Dictionary<string, string> Descriptions = new()
     {
         ["approve"] = "Stamp APPROVED, hand the papers back and let the traveller in. First write down what you compared, " +
             "with the values: dates, sex, names, numbers and today's rules. Then say if anything is wrong.",
-        ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away.",
-        ["inspect"] = "Highlight two facts in inspect mode to see if they match. If they contradict each other, " +
-            "the traveller is questioned.",
-        ["check_rules"] = "Open the rulebook again and read the rules, and the cities of every country. This takes some time.",
+        ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away. First write down what is wrong.",
+        ["inspect"] = "Highlight something that looks wrong in inspect mode. Then you choose what to compare it with. " +
+            "If the two contradict each other, the traveller is questioned.",
+        ["compare_with"] = "Highlight the second thing, to compare it with the first.",
+        [Book] = "Read the rulebook: all rules, and the cities of every country.",
         ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records.",
         ["search"] = "Search the traveller with the scanner for hidden items.",
         ["detain"] = "Have the guards arrest the traveller, instead of approving or denying.",
-        ["give"] = "Hand one of your items to the person in front of you.",
-        ["keep"] = "Don't hand anything over for now, and see what they do.",
+        ["return_item"] = "Hand something back to the person in front of you, who gave it to you.",
+        ["give"] = "Hand one of your own items to the person in front of you.",
         ["poison_passport"] = "Put the poison powder on the passport. It kills whoever touches it.",
         ["shoot"] = "Unlock a gun and shoot from the booth.",
         ["hold_fire"] = "Don't shoot. Leave it to the guards.",
@@ -58,13 +65,17 @@ static class Neuro
         ["confiscate_passport"] = "Put the passport in the confiscation drawer instead of giving it back.",
         ["end_day"] = "Pay for the chosen things and go to sleep. Leave the list empty to pay for nothing."
     };
-    // Told to her when she tries to deny too early.
-    public const string DenyRule = "You can only deny after an inspection has shown a discrepancy.";
+    // The documents have an action each, such as open_entry_permit.
+    public const string Open = "open_";
+    static string Describe(string name) => name.StartsWith(Open)
+        ? $"Put the {name[Open.Length..].Replace('_', ' ')} on your desk and read it." : Descriptions[name];
+    static volatile bool found;  // she has found a discrepancy with this person, or can't look for one
+    static volatile bool warned;  // she has been told that she hasn't
+    static volatile bool unopened;  // there are documents she hasn't opened
     static volatile string[] allowed = System.Array.Empty<string>();         // actions in the current force
-    static volatile Dictionary<string, Command> comparable = new();   // what "inspect" accepts
     static volatile Dictionary<string, int> bills = new();            // what "end_day" accepts, with the costs
     static volatile int money;  // what she can spend in the evening
-    // What "give" and "shoot" accept: the names of their settings, and the values to pick from
+    // What "inspect", "give", "shoot" and others accept: the names of their settings, and the values to pick from
     static volatile Dictionary<string, Dictionary<string, string[]>> choices = new();
 
     // Called once by Plugin.cs when the game starts.
@@ -72,6 +83,9 @@ static class Neuro
 
     // Whether there is a Neuro server on the other side right now.
     public static bool Connected => connected.IsCompletedSuccessfully && Socket.State == WebSocketState.Open;
+
+    // Whether she still has to answer.
+    public static bool Waiting => waiting;
 
     // Connects and says hello.
     static async Task Connect()
@@ -88,53 +102,101 @@ static class Neuro
         _ = Listen();  // start listening, but don't wait for it ("_ =" means: ignore the result)
     }
 
-    // Asks Neuro to pick one of the actions. Only those are registered while she decides.
+    // Asks Neuro to pick one of the actions. They stay registered until she has chosen.
     //   state       = the situation: papers, rules, conversation
     //   query       = the question
     //   actions     = the names of what she may pick
-    //   comparisons = what "inspect" can compare
-    //   news        = only what she doesn't know yet. If this is given, she may act freely first: she hears the
-    //                 news, then gets a reminder, and only then the question that she has to answer.
-    //   toPay, credits, toChoose = only for the evening, and for "give" and "shoot"
-    public static async void Ask(string state, string query, List<string> actions, Dictionary<string, Command> comparisons,
+    //   news        = only what she doesn't know yet. If this is given, she may act freely first: she hears the news,
+    //                 is poked now and then, and only gets the question that she has to answer if she does nothing.
+    //   discrepancy = whether she has found something wrong herself. If not, she has to choose "deny" twice.
+    //   closed      = there are documents she hasn't opened. Then Auto.cs opens them before she has to choose.
+    //   now         = she has to choose right away
+    //   toPay, credits, toChoose = only for the evening, and for actions with something to pick, such as "inspect"
+    public static async void Ask(string state, string query, List<string> actions,
         Dictionary<string, int>? toPay = null, int credits = 0,
-        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null)
+        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null,
+        bool discrepancy = true, bool closed = false, bool now = false)
     {
         try
         {
             await connected;  // in case we aren't connected yet
             // Remember what is allowed, to check her answer in Listen().
-            comparable = comparisons;
             bills = toPay ?? new();
             money = credits;
             choices = toChoose ?? new();
             allowed = actions.ToArray();
+            hurry = news == null;
+            found = discrepancy;
+            warned = false;
+            unopened = closed;
             var ask = ++asks;  // the number of this question
             refused = 0;
             forced = (state, query);
             waiting = true;  // before Register, because she can act as soon as she knows the actions
-            await Register(actions, comparisons.Keys.ToArray());
-
-            // Whether this question is still open. After a refused answer, AskOnceMore goes on with it.
-            bool Open() => waiting && ask == asks && refused == 0;
-            if (news != null && Settings.FreeActions)
-            {
-                if (!Open()) return;
-                await Send("context", new { message = news, silent = false });
-                await Task.Delay(Settings.NudgeSeconds * 1000);
-                if (!Open()) return;
-                Plugin.Logger.LogInfo("ASK reminder");
-                await Send("context", new { message = "The person at your booth is still waiting. Use one of your actions: " +
-                    string.Join(", ", allowed) + ".", silent = false });
-                await Task.Delay(Settings.NudgeSeconds * 1000);
-                if (!Open()) return;
-                Plugin.Logger.LogInfo("ASK forced, she didn't act by herself");
-            }
-            // ephemeral_context: she doesn't have to remember all this text after answering.
-            await Send("actions/force", new { state, query, ephemeral_context = true, action_names = allowed });
-
-            await KeepAsking(ask, refused);
+            await Register();
+            if (news is { Length: > 0 } && Settings.FreeActions) await Send("context", new { message = news, silent = true });
+            await Wait(ask, now);
         }
+        catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+    }
+
+    // Waits until she does something: first some pokes, then the question that she has to answer.
+    // This only runs while she can act, so stamping papers and people walking in don't count.
+    static async Task Wait(int ask, bool now = false)
+    {
+        var count = refused;
+        // Whether this question is still open. After a refused answer, AskOnceMore goes on with it.
+        bool Open() => waiting && ask == asks && count == refused;
+        if (!hurry && !now && Settings.FreeActions)
+        {
+            var force = Environment.TickCount64 + Settings.ForceSeconds * 1000;
+            while (true)
+            {
+                var left = force - Environment.TickCount64;
+                // Not every time after exactly as long. No poke just before the question itself.
+                var pause = (long)(Settings.PokeSeconds * 1000 * (0.8 + Random.Shared.NextDouble() * 0.4));
+                await Task.Delay((int)System.Math.Max(0, System.Math.Min(left, pause)));
+                if (!Open()) return;
+                if (left < pause + 1500) break;
+                Poke();
+            }
+            var rest = force - Environment.TickCount64;
+            if (rest > 0) await Task.Delay((int)rest);
+            if (!Open()) return;
+            if (unopened)
+            {
+                Auto.GaveUp = true;  // Auto.Tick() opens the documents, and asks again
+                return;
+            }
+            Plugin.Logger.LogInfo("ASK forced, she didn't act by herself");
+        }
+        // ephemeral_context: she doesn't have to remember all this text after answering.
+        await Send("actions/force", new { state = forced.State, query = forced.Query, ephemeral_context = true, action_names = Available });
+        await KeepAsking(ask, count);
+    }
+
+    // A short message that isn't silent, so an AI that waits for its turn gets one.
+    public static void Poke()
+    {
+        Plugin.Logger.LogInfo("ASK poke");
+        Tell($"[Choose your next action: {string.Join(", ", Available)}]");
+    }
+
+    // Whether she can read the rulebook from now on.
+    public static async void SetBook(bool on)
+    {
+        if (book == on) return;
+        book = on;
+        if (!Connected) return;
+        try { await Register(); }
+        catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+    }
+
+    // She has read the rulebook, which was no answer to the question. So the waiting starts again.
+    public static async void GoOn()
+    {
+        if (!waiting) return;
+        try { await Wait(++asks); }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 
@@ -154,7 +216,7 @@ static class Neuro
             if (!Open()) return;
             Plugin.Logger.LogInfo($"ASK again, still no answer ({again} of 2)");
             await Send("actions/force", new { state = forced.State, query = $"You haven't answered yet. {forced.Query}",
-                ephemeral_context = true, action_names = allowed });
+                ephemeral_context = true, action_names = Available });
         }
         await Task.Delay(40_000);
         if (Open()) Plugin.Logger.LogWarning("Neuro: still no answer, so I stop asking. In Gary, turn off the option that lets the " +
@@ -173,7 +235,7 @@ static class Neuro
         try
         {
             await Send("actions/force", new { state = forced.State, query = $"Your last choice wasn't possible: {error} Choose again. {forced.Query}",
-                ephemeral_context = true, action_names = allowed });
+                ephemeral_context = true, action_names = Available });
             await KeepAsking(ask, count);
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
@@ -191,38 +253,26 @@ static class Neuro
     public static async void Cancel()
     {
         waiting = false;
-        try { await Register(new(), System.Array.Empty<string>()); }  // no actions any more
+        allowed = System.Array.Empty<string>();  // no actions any more
+        hurry = false;
+        try { await Register(); }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 
-    // Replaces all registered actions with these
-    static async Task Register(List<string> actions, string[] comparisons)
+    // Tells her what she can do now. Actions that stay the same aren't sent again.
+    static async Task Register()
     {
         await RegisterLock.WaitAsync();  // wait for our turn
         try
         {
-            // First take away the old actions...
-            if (registered.Length > 0) await Send("actions/unregister", new { action_names = registered });
-            registered = actions.ToArray();
-            if (registered.Length == 0) return;
-            // ...then send the new ones. A "schema" describes what has to be filled in with an action.
+            // A "schema" describes what has to be filled in with an action.
             // "name switch" picks the right description for each action:
-            await Send("actions/register", new { actions = actions.Select(name => name switch
+            var wanted = Available.Select(name => (Name: name, Action: name switch
             {
-                // inspect: pick one comparison ("enum" = a list to pick from)
-                "inspect" => new {
-                    name,
-                    description = Descriptions[name],
-                    schema = new {
-                        type = "object",
-                        properties = new { compare = new { type = "string", @enum = comparisons } },
-                        required = new[] { "compare" }
-                    }
-                },
                 // approve: what she compared, and only then the result. Writing it down makes AIs look before they decide.
                 "approve" => new {
                     name,
-                    description = Descriptions[name],
+                    description = Describe(name),
                     schema = new {
                         type = "object",
                         properties = new {
@@ -232,10 +282,19 @@ static class Neuro
                         required = new[] { "compared", "result" }
                     }
                 },
+                "deny" => new {
+                    name,
+                    description = Describe(name),
+                    schema = new {
+                        type = "object",
+                        properties = new { reason = new { type = "string" } },
+                        required = new[] { "reason" }
+                    }
+                },
                 // end_day: a list with any number of bills
                 "end_day" => new {
                     name,
-                    description = Descriptions[name],
+                    description = Describe(name),
                     schema = new {
                         type = "object",
                         properties = new { pay = new {
@@ -245,10 +304,10 @@ static class Neuro
                         required = new[] { "pay" }
                     }
                 },
-                // give and shoot: pick one value for each setting
+                // inspect, give, shoot...: pick one value for each setting
                 _ when choices.TryGetValue(name, out var settings) => new {
                     name,
-                    description = Descriptions[name],
+                    description = Describe(name),
                     schema = new {
                         type = "object",
                         properties = settings.ToDictionary(s => s.Key, s => new { type = "string", @enum = s.Value }),
@@ -256,8 +315,16 @@ static class Neuro
                     }
                 },
                 // everything else: only a name, nothing to fill in
-                _ => (object)new { name, description = Descriptions[name] }
-            }).ToArray() });
+                _ => (object)new { name, description = Describe(name) }
+            })).ToDictionary(a => a.Name, a => (a.Action, Json: JsonSerializer.Serialize(a.Action)));
+            // First take away what is gone or different...
+            var old = registered.Where(r => !wanted.TryGetValue(r.Key, out var same) || same.Json != r.Value).Select(r => r.Key).ToArray();
+            if (old.Length > 0) await Send("actions/unregister", new { action_names = old });
+            foreach (var name in old) registered.Remove(name);
+            // ...then send what is new.
+            var added = wanted.Where(w => !registered.ContainsKey(w.Key)).ToArray();
+            if (added.Length > 0) await Send("actions/register", new { actions = added.Select(a => a.Value.Action).ToArray() });
+            foreach (var (name, action) in added) registered[name] = action.Json;
         }
         finally { RegisterLock.Release(); }  // always, also after an error
     }
@@ -297,14 +364,22 @@ static class Neuro
                 var data = root.GetProperty("data");
                 var id = data.GetProperty("id").GetString();  // must be sent back with the result
                 var name = data.GetProperty("name").GetString();
+                if (name == Book)
+                {
+                    var open = Available.Contains(Book);
+                    Plugin.Logger.LogInfo($"DECISION {Book} (accepted: {open})");
+                    await Send("action/result", new { id, success = true, message = open ? "You read the rulebook." : "You can't read the rulebook right now." });
+                    if (open) Auto.BookAsked = true;  // Auto.Tick() does the rest
+                    continue;
+                }
                 var command = new Command(name ?? "");
                 // Is it allowed? error stays null if everything is fine.
                 var error = !waiting || allowed.Contains(name) ? null
-                    : name == "deny" ? DenyRule : "That action isn't available right now.";
+                    : "That action isn't available right now.";
                 adjusted = null;
                 // Actions with something to fill in: check that too. "ref" lets the function change our command.
-                if (waiting && error == null && name == "inspect") error = ParseInspect(data, ref command);
                 if (waiting && error == null && name == "approve") error = ParseApprove(data);
+                if (waiting && error == null && name == "deny") error = ParseDeny(data);
                 if (waiting && error == null && name == "end_day") error = ParsePay(data, ref command);
                 if (waiting && error == null && choices.TryGetValue(name ?? "", out var settings))
                     error = ParseChoice(data, settings, ref command);
@@ -313,7 +388,8 @@ static class Neuro
                 if (accepted)
                 {
                     waiting = false;
-                    Auto.Decisions.Enqueue(command);  // Auto.Tick() picks it up in the next frame
+                    allowed = System.Array.Empty<string>();  // she has chosen, so take the actions away
+                    hurry = false;
                 }
 
                 Plugin.Logger.LogInfo($"DECISION {command} (accepted: {accepted}) {error}");
@@ -328,7 +404,11 @@ static class Neuro
                     refused++;
                     _ = AskOnceMore(error);
                 }
-                if (accepted) await Register(new(), System.Array.Empty<string>());  // she has chosen, so take the actions away
+                if (accepted)
+                {
+                    await Register();  // before the next line, because that may lead to a new question
+                    Auto.Decisions.Enqueue(command);  // Auto.Tick() picks it up in the next frame
+                }
             }
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
@@ -350,19 +430,20 @@ static class Neuro
         catch (Exception) { return null; }
     }
 
-    // Looks up what to compare. Returns an error message, or null if it is fine.
-    static string? ParseInspect(JsonElement data, ref Command command)
+    // Denying is always possible, like for a player. But if she hasn't found anything wrong, she has to choose it twice.
+    // That says nothing about whether there is something wrong. Returns an error message, or null if it is fine.
+    static string? ParseDeny(JsonElement data)
     {
-        // What she filled in is itself JSON, as text inside the message. So read it once more.
         try
         {
             using var args = JsonDocument.Parse(data.GetProperty("data").GetString() ?? "");
-            var name = args.RootElement.GetProperty("compare").GetString() ?? "";
-            if (!comparable.TryGetValue(name, out var found)) return "Pick a comparison from the list, copied exactly.";
-            command = found;
-            return null;
+            Plugin.Logger.LogInfo($"DENY {args.RootElement}");
         }
-        catch (Exception) { return "Inspecting needs a comparison from the list."; }
+        catch (Exception) { }  // no reason given
+        if (found || warned) return null;
+        warned = true;
+        return "You haven't found a discrepancy with this person. The ministry fines you for denying people whose papers are in order. " +
+            "If something looks wrong, inspect it first. Or choose deny again if you are sure.";
     }
 
     // Reads what was picked for "give" or "shoot". Returns an error message, or null if it is fine.

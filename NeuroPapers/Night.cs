@@ -108,7 +108,7 @@ static class Night
         var query = "The working day is over. Decide what to pay for this evening: buy what your family needs, " +
             "and save money when they can do without. The total can't be more than the credits you have.";
         Plugin.Logger.LogInfo($"ASK evening\n{state}");
-        Neuro.Ask(state, query, new() { "end_day" }, new(), bills, money);  // the answer is checked in Neuro.cs
+        Neuro.Ask(state, query, new() { "end_day" }, bills, money);  // the answer is checked in Neuro.cs
     }
 
     // The messages on the sheet, one per line. Some are plain text, some appear letter by letter.
