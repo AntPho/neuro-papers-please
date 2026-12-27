@@ -8,8 +8,8 @@ using System.Text;  // StringBuilder: puts long texts together
 using test.auto;
 
 // Reads what is printed on the papers in the booth: rulebook, bulletin, transcript and the
-// traveller's documents. Only text the player could read is used. Pictures and seals are
-// listed without saying whether they are valid; that takes an inspection.
+// traveller's documents. A page only counts once it has been open on the desk, see Auto.IsShown.
+// Pictures and seals are described in words by Looks.cs.
 static class Desk
 {
     // Example of the result: "## Passport" and then "- [Passport/Name] Costava, Jorji".
@@ -26,8 +26,18 @@ static class Desk
         AddBoothFact("Booth/Clock", "today's date: " + boothEnv.getFactValueText("Bulletin/NowDate", ""));
         AddBoothFact("Booth/Weight", "the traveller's measured weight: " + boothEnv.getFactValueText("Booth/Weight", ""));
         AddBoothFact("Booth/Height", "the traveller's height on the wall chart");
-        AddBoothFact("Booth/Face", "the traveller's face");
+        AddBoothFact("Booth/Face", Looks.Person(boothEnv));
         AddBoothFact("Booth/Counter", "the counter; compare it with a rule or document entry to report a missing document");
+
+        // Which country the papers here are from, and the number of the newest citation. See Repeat below.
+        var nations = new HashSet<string>();
+        var citation = -1;
+        for (var node = booth.papers.h; node != null; node = node.next)
+        {
+            if (node.item?.TryCast<play.day.booth.Paper>() is not { } paper) continue;
+            if (!string.IsNullOrEmpty(paper.def.nation)) nations.Add(paper.def.nation);
+            citation = System.Math.Max(citation, CitationNumber(paper.idWithIndex));
+        }
 
         // Go through all papers, from node to node.
         for (var node = booth.papers.h; node != null; node = node.next)
@@ -72,67 +82,62 @@ static class Desk
             }
         }
 
+        // Whether to print this page in every question. She got every page once, when it was opened, so the
+        // bulletin and rulebook aren't repeated. Only what is needed for this traveller is.
+        bool Repeat(string id, string page) => id switch
+        {
+            "Bulletin" => page == "criminals",
+            // Its rules are at the top of the text already
+            "Rules" => nations.Any(n => PageOf(n) == page),
+            _ => CitationNumber(id) == -1 || CitationNumber(id) == citation  // only the newest citation
+        };
+
+        // The rulebook page of a country, e.g. region-ar for Arstotzka
+        static string PageOf(string nation) => "region-" + nation[..2].ToLowerInvariant();
+
         // Adds everything that can be read on one paper.
         void AddPaper(play.day.booth.Paper paper)
         {
             var id = paper.idWithIndex;
             var nav = new play.day.PaperNav(boothEnv, paper.def, id);  // knows which pages it has
-            var seen = new HashSet<string>();  // to leave out doubles
             var notes = new List<string>(); // things the player sees that aren't text
             if (!string.IsNullOrEmpty(paper.def.nation)) notes.Add($"country on the cover: {paper.def.nation}");
             if (paper.deskItem.get_isInFiler()) notes.Add("in the confiscation drawer");
             else if (paper.def.stampable)
                 notes.Add(id == "Passport" ? "has room for your visa stamp" : "blank visa slip to stamp, for denials only");
             if (notes.Count > 0) text.AppendLine($"## {id}\n- {string.Join("\n- ", notes)}");
+            var closed = false;  // is there a page with text that she hasn't seen?
             // Go through the pages...
             for (var p = 0; p < paper.def.pages.length; p++)
             {
                 if (!nav.hasPage(p)) continue; // e.g. rulebook pages for later days
-                if (p != paper.pageIndex && !Auto.IsRead(paper)) continue; // she hasn't seen this side
-                var page = paper.def.pages.__get(p).TryCast<data.Page>()!;
+                var lines = Lines(boothEnv, paper, p);
+                if (lines.Count == 0) continue;
+                if (!Auto.IsShown(paper, p, PageText(lines))) { closed = true; continue; }
                 var about = id.StartsWith("Citation") ? " (your mistake with an EARLIER traveller, not this one)" : "";
-                var heading = $"## {id}{about}{(string.IsNullOrEmpty(page.id) ? "" : $" (page {page.id})")}";
-                // ...and through the "marks" on each page: every text, picture or seal is one mark.
-                for (var m = 0; m < page.marks.length; m++)
+                var print = Repeat(id, paper.def.pages.__get(p).TryCast<data.Page>()!.id);
+                if (print) text.AppendLine($"## {Title(paper, p)}{about}");
+                foreach (var (path, value) in lines)
                 {
-                    var mark = page.marks.__get(m)?.TryCast<data.Mark>();
-                    if (mark == null || mark.link is "#next" or "#prev") continue;  // links to turn the page
-
-                    // The text of a mark is a fact about this traveller (a name, a date), or fixed text.
-                    var fact = mark.getFactId();
-                    var value = fact != null
-                        ? boothEnv.getLocalizedText(id, boothEnv.getRemappedFactId(fact))
-                        : mark.text;
-                    // For seals and pictures, only say that they are there.
-                    if (mark.type.TryCast<data.MarkType_EMBLEM>() != null) value = "(seal)";
-                    else if (mark.type.TryCast<data.MarkType_IMAGE>() != null)
-                    {
-                        if (fact == null) continue; // decoration
-                        value = "(picture)";
-                    }
-                    if (string.IsNullOrWhiteSpace(value)) continue;
-
-                    // The name to use in inspect mode, or null if this can't be selected.
-                    var target = mark.getProxiedFactId();
-                    var path = target == null || !mark.inspectable ? null : $"{id}/{boothEnv.getRemappedFactId(target)}";
-                    if (value == "(picture)" && (path == null || !boothEnv.autoCanInspectFactPath(path))) continue;
-                    if (!seen.Add($"{p}|{path}|{value}")) continue;
-                    // Write the heading above the first line only.
-                    if (heading != "") text.AppendLine(heading);
-                    heading = "";
-                    AddLine(path, value);
+                    // What is in the drawer belongs to somebody else
+                    var look = paper.deskItem.get_isInFiler() ? null : Looks.Picture(boothEnv, path, value);
+                    // A seal that isn't there can't be selected, so then the paper itself is compared with the rule
+                    if (look == Looks.NoSeal && boothEnv.autoCanInspectFactPath(id)) facts.Add(id);
+                    if (print) AddLine(path, look ?? value);
+                    else if (path != null && boothEnv.autoCanInspectFactPath(path)) facts.Add(path);  // she can still inspect it
                     // Story.cs may want to remember what a note said.
                     if (about == "" && (id.Contains("Note") || path != null && path.EndsWith("/Message"))) Story.Note(id, value);
                     if (path != null && path.StartsWith("Rules/Rule")) rules.Add($"[{path}] {value}");
                 }
             }
+            if (closed) text.AppendLine($"- {id}: not opened completely, so you don't know everything that is on it");
         }
 
         // Adds one line. With its [name] in front if it can be selected in inspect mode.
         void AddLine(string? path, string? value)
         {
             if (string.IsNullOrWhiteSpace(value)) return;
-            value = value.Replace("<br>", " ").Replace("\r", "").Replace("\n", " ").Trim();
+            value = OneLine(value);
             if (path != null && boothEnv.autoCanInspectFactPath(path))
             {
                 facts.Add(path);
@@ -141,6 +146,81 @@ static class Desk
             else text.AppendLine($"- {value}");
         }
     }
+
+    // 0 for "Citation", 2 for "Citation_2", and -1 for other papers.
+    static int CitationNumber(string id) => !id.StartsWith("Citation") ? -1
+        : int.TryParse(id[(id.LastIndexOf('_') + 1)..], out var number) ? number : 0;
+
+    // Everything that can be read on one page: the text, and the name to use in inspect mode (or null).
+    static List<(string? Path, string Value)> Lines(play.day.BoothEnv boothEnv, play.day.booth.Paper paper, int p)
+    {
+        var id = paper.idWithIndex;
+        var lines = new List<(string?, string)>();
+        var page = paper.def.pages.__get(p).TryCast<data.Page>()!;
+        var nav = new play.day.PaperNav(boothEnv, paper.def, id);
+        // Every text, picture or seal on a page is one "mark".
+        for (var m = 0; m < page.marks.length; m++)
+        {
+            var mark = page.marks.__get(m)?.TryCast<data.Mark>();
+            if (mark == null || mark.link is "#next" or "#prev") continue;  // links to turn the page
+            if (!string.IsNullOrEmpty(mark.link) && !mark.link.StartsWith("#") && !nav.hasPageFromId(mark.link)) continue;  // not in the book yet, so not printed either
+
+            // The text of a mark is a fact about this traveller (a name, a date), or fixed text.
+            var fact = mark.getFactId();
+            var value = fact != null
+                ? boothEnv.getLocalizedText(id, boothEnv.getRemappedFactId(fact))
+                : mark.text;
+            // For seals and pictures, only say that they are there.
+            if (mark.type.TryCast<data.MarkType_EMBLEM>() != null) value = "(seal)";
+            else if (mark.type.TryCast<data.MarkType_IMAGE>() != null)
+            {
+                if (fact == null) continue; // decoration
+                value = "(picture)";
+            }
+            if (string.IsNullOrWhiteSpace(value)) continue;
+
+            // The name to use in inspect mode, or null if this can't be selected.
+            var target = mark.getProxiedFactId();
+            var path = target == null || !mark.inspectable ? null : $"{id}/{boothEnv.getRemappedFactId(target)}";
+            if (value == "(picture)" && (path == null || !boothEnv.autoCanInspectFactPath(path))) continue;
+            if (!lines.Contains((path, value))) lines.Add((path, value));
+        }
+        return lines;
+    }
+
+    // The text of a page without the names, to recognise a page she has seen before.
+    static string PageText(List<(string? Path, string Value)> lines) => string.Join("|", lines.Select(l => l.Value));
+
+    // The numbers and texts of all pages of this paper that have something to read.
+    public static List<(int Page, string Text)> Pages(AutoEnv env, play.day.booth.Paper paper)
+    {
+        var boothEnv = env.get_booth().boothEnv();
+        var nav = new play.day.PaperNav(boothEnv, paper.def, paper.idWithIndex);
+        return Enumerable.Range(0, paper.def.pages.length).Where(p => nav.hasPage(p))
+            .Select(p => (p, PageText(Lines(boothEnv, paper, p)))).Where(p => p.Item2 != "").ToList();
+    }
+
+    // The pages of the rulebook with real rules on them: no pictures, and no table of contents.
+    public static List<(int Page, string Text)> RulePages(AutoEnv env, play.day.booth.Paper rules) => Pages(env, rules).Where(p =>
+        Lines(env.get_booth().boothEnv(), rules, p.Page).Any(l => l.Path != null && l.Value != "(picture)")).ToList();
+
+    // What Neuro is told when a page appears on the desk.
+    public static string Read(AutoEnv env, play.day.booth.Paper paper, int page)
+    {
+        var boothEnv = env.get_booth().boothEnv();
+        return $"You look at {Title(paper, page)}. It says:\n" + string.Join("\n", Lines(boothEnv, paper, page)
+            .Select(l => $"- {(l.Path == null ? "" : $"[{l.Path}] ")}{OneLine(Looks.Picture(boothEnv, l.Path, l.Value) ?? l.Value)}"));
+    }
+
+    // For example "Rules (page basic)".
+    static string Title(play.day.booth.Paper paper, int page)
+    {
+        var name = paper.def.pages.__get(page).TryCast<data.Page>()!.id;
+        return paper.idWithIndex + (string.IsNullOrEmpty(name) || name == "none" ? "" : $" (page {name})");
+    }
+
+    // Takes the line breaks out of a text.
+    static string OneLine(string text) => text.Replace("<br>", " ").Replace("\r", "").Replace("\n", " ").Trim();
 
     // The comparisons that make sense, by name. The game keeps groups of facts that belong
     // together (all names, all dates...). This only looks at the groups, never at whether
@@ -170,7 +250,9 @@ static class Desk
 
     // Leaves out checks that are pointless or repeat another one, and puts dates first.
     // Unusable: facts that couldn't be clicked before, so their stand-ins are kept.
-    public static Dictionary<string, Command> Useful(Dictionary<string, Command> all, HashSet<string> facts, HashSet<string> unusable)
+    // nation: the country on the passport. purposes: why they come, as they said and as on their papers.
+    public static Dictionary<string, Command> Useful(Dictionary<string, Command> all, HashSet<string> facts, HashSet<string> unusable,
+        string? nation, List<string> purposes)
     {
         var clock = facts.Contains("Booth/Clock") && !unusable.Contains("Booth/Clock");
         var face = facts.Contains("Booth/Face");
@@ -190,12 +272,51 @@ static class Desk
             if (isDate && a != "Booth/Clock" && clock) return true; // same check as with the clock
             if (IsSearchRule(a)) return searched || b != "Booth/Face";  // only useful with the face, and only before the search
             if (a == "IdentityRecord/Alias" && b == "IdentityRecord/Name") return true; // always differ
+            // "Workers must have a work pass" says nothing about a tourist
+            if (a == "Booth/Counter" && !AppliesTo(b)) return true;
+            if (a == "DiplomaticAuth/AccessNations" && b == "Rules/RuleNeedDiplomaticAuth") return true; // the list of countries is the better check
+            if (!a.Contains('/') && b != "Rules/SealRequired") return true; // a whole paper: only for a missing seal
+            if (a.StartsWith("Photo/") && b.StartsWith("Photo/")) return true; // two sides of the same person
+            if (a.StartsWith("Ezic")) return true; // a secret note, not a document
+            // Every picture is compared with the person, so not with each other too
+            if (face && IsPicture(a) && (IsPicture(b) || b == "Passport/Gender")) return true;
+            // The same for names and numbers, with the passport
+            if (!a.StartsWith("Passport/") && !b.StartsWith("Passport/") && !Special(a) && !Special(b) &&
+                Field(a) is "Name" or "IdNumber" or "BirthDate" && Field(a) == Field(b) && facts.Contains("Passport/" + Field(a))) return true;
             if (a == "Rules/IssuingCity") return facts.Any(f => f.StartsWith("Rules/") && f.EndsWith("-IssuingCities"));  // the list per country is better
             // The person in the booth is a better check than the photo
             if (a == "Passport/Face" && b == "Passport/Gender") return face;
             return a == "Booth/Counter" && IsHere(b, facts); // "is it missing?" while it is on the desk
         }
+
+        // Whether a rule is about people like this one, going by its text in the rulebook. If in doubt: yes.
+        bool AppliesTo(string rule)
+        {
+            var native = nation == "Arstotzka";
+            bool Comes(string purpose) => !native && (purposes.Count == 0 || purposes.Contains(purpose));
+            if (string.IsNullOrEmpty(nation)) return true;
+            return rule switch
+            {
+                "Rules/RuleNeedIdCard" => native,
+                "Rules/RuleNeedWorkPermit" => Comes("work"),
+                "Rules/RuleNeedDiplomaticAuth" => Comes("diplomat"),
+                "Rules/RuleNeedAsylumGrant" => Comes("asylum"),
+                // Diplomats and asylum seekers have their own papers instead of these
+                "Rules/RuleNeedEntryPermit" or "Rules/RuleNeedEntryTicket" or "Rules/RuleNeedAccessPermit" or "Rules/RuleNeedIdSupplement"
+                    => !native && !purposes.Contains("diplomat") && !purposes.Contains("asylum"),
+                _ => true
+            };
+        }
+
+        static string Field(string fact) => fact[(fact.LastIndexOf('/') + 1)..];  // the part after the last /
+        static bool Special(string fact) => fact.StartsWith("Speech/") || fact.StartsWith("IdentityRecord/");
+        // A picture or description of the traveller, but not the traveller
+        static bool IsPicture(string fact) => fact != "Booth/Face" && (Field(fact) is "Face" or "HeadFront" or "Description" || fact.StartsWith("Bulletin/Criminal"));
     }
+
+    // Why this person comes, in small letters: what they said and what is on their papers.
+    public static List<string> Purposes(AutoEnv env, HashSet<string> facts) => facts.Where(f => f.EndsWith("/Purpose"))
+        .Select(f => env.get_booth().boothEnv().getFactValueText(f, "")?.Trim().ToLowerInvariant() ?? "").Where(p => p != "").Distinct().ToList();
 
     // Whether the paper that a rule asks for is on the desk, e.g. RuleNeedPassport and Passport
     public static bool IsHere(string rule, HashSet<string> facts)

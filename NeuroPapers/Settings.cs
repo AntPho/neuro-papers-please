@@ -12,13 +12,6 @@ static class Settings
     public static void Load()
     {
         var file = new ConfigFile(Path.Combine(Paths.ConfigPath, "NeuroPapers.cfg"), true);  // true = save it right away
-        var chance = new AcceptableValueRange<double>(0, 1);
-
-        GlanceChance = file.Bind("Hints", "GlanceChance", 0.1, new ConfigDescription(
-            "How often Neuro is told that something looks fine, without inspecting it. 0 = never, 1 = always.", chance)).Value;
-        GlanceWrongChance = file.Bind("Hints", "GlanceWrongChance", 0.1, new ConfigDescription(
-            "How often Neuro is told that something looks wrong, without inspecting it. 0 = never, 1 = always. " +
-            "Expiration dates are always noticed.", chance)).Value;
         StartPlaying = file.Bind("Control", "StartPlaying", true,
             "Whether Neuro takes control when the game starts. false = you play, until you press the key below.").Value;
         // As text, because BepInEx would write all 300 possible keys in the file otherwise.
@@ -31,8 +24,6 @@ static class Settings
     }
 
     // Others can read these, only this class can change them ("private set").
-    public static double GlanceChance { get; private set; }
-    public static double GlanceWrongChance { get; private set; }
     public static bool StartPlaying { get; private set; }
     public static KeyCode SwitchKey { get; private set; } = KeyCode.F8;
     public static bool FastTest { get; private set; }

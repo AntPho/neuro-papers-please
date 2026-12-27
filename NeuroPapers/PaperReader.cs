@@ -1,23 +1,29 @@
-// TURNING PAGES: looks at all sides of a note or photo.
+// OPENING PAPERS: puts a paper on the desk and looks at all its pages.
 //
 
 using test.auto;
 
-// Puts an item on the desk and looks at every side of it: opens a note, or turns the photo of a
-// search over to check the traveller's back.
+// Opens one paper in the middle of the desk, like a player would, and turns its pages. Neuro gets
+// the text of a page at the moment it is open on screen, not before.
 class PaperReader
 {
     readonly int look; // time for each page, so viewers can see it too
 
     readonly AutoEnv env;
     readonly AutoInput input;
-    readonly long deadline = Environment.TickCount64 + Auto.Ms(30_000);  // give up after 30 seconds
+    long deadline = Environment.TickCount64 + Auto.Ms(30_000);  // give up after 30 seconds without a new page
     readonly HashSet<int> seen = new();  // pages we have already looked at
     int page = -1;  // the page we are on, -1 = not started
     long lookUntil;  // stay on this page until then
+    int tidied, dragged;  // how often we moved other papers away, and this one to the middle
+    bool allSides;  // it has more sides than those with text, such as a photo: look at every one
 
     // Which item this is. Others can read it, but not change it.
     public string Id { get; }
+    // Whether it could be put on the desk
+    public bool Opened { get; private set; }
+    // Whether it had more than one page
+    public bool Turned => seen.Count > 1;
 
     // "Constructor": runs when Auto.cs writes new PaperReader(...).
     public PaperReader(AutoEnv env, AutoInput input, string id, int look = 1500) =>
@@ -44,22 +50,91 @@ class PaperReader
 
         var paper = env.get_booth().autoFindPaper(Id);
         if (paper == null) return true; // gone again
-        // The page has changed since last time.
+        if (!Opened) return Open(paper);
+
+        // The page has changed since last time (or this is the first one).
         if (paper.pageIndex != page)
         {
-            if (page >= 0) Plugin.Logger.LogInfo($"READ {Id}: turned to page {paper.pageIndex}");
             page = paper.pageIndex;
-            if (!seen.Add(page)) return true; // back where we started
-            if (seen.Count > 1) lookUntil = now + Auto.Ms(look);
+            Plugin.Logger.LogInfo($"READ {Id}: page {page}");
+            if (seen.Add(page)) deadline = now + Auto.Ms(30_000);
+            else if (allSides) return true; // back where we started
+            // Here she gets the text. A page she knows already can be turned right away.
+            if (Auto.Show(paper) || allSides) lookUntil = now + Auto.Ms(look);
             return false;
         }
         // Turn to the next page, by clicking or dragging like a player would.
-        var link = NextLink(env, paper);
+        var unread = Auto.UnreadPages(paper);
+        if (!allSides && unread.Count == 0) return true;  // nothing new on the other pages
+        var link = allSides ? NextLink(env, paper) : LinkTo(paper, unread);
         if (string.IsNullOrEmpty(link)) return true;
-        var drag = env.getNextFollowLinkDrag(Id, link);
-        if (drag == null) return false;
-        input.run(drag.toInputAction(0, null!));
-        if (drag.get_hasMovement()) lookUntil = now + Auto.Ms(look); // it was put on the desk: look at this side first
+        // The auto-player confuses the two page corners, so point it to the right one.
+        var drag = link == "#next"
+            ? env.getDeskItemExposeAndClickAt(paper.deskItem, env.getDeskItemNavLinkCenter(paper.deskItem, true))
+            : env.getNextFollowLinkDrag(Id, link);
+        if (drag != null) input.run(drag.toInputAction(0, null!));
+        return false;
+    }
+
+    // The link to click on this page to get to the nearest of these pages. The rulebook has a table of
+    // contents, so the way there can go through other pages.
+    string? LinkTo(play.day.booth.Paper paper, List<int> targets)
+    {
+        var nav = new play.day.PaperNav(env.get_booth().get_boothEnv(), paper.def, Id);
+        // Look at all pages that are one click away, then those two clicks away, and so on. For every
+        // page we remember the first click that leads to it.
+        var firstClick = new Dictionary<int, string?> { [paper.pageIndex] = null };
+        var next = new Queue<int>(firstClick.Keys);
+        while (next.TryDequeue(out var from))
+        {
+            if (targets.Contains(from) && from != paper.pageIndex) return firstClick[from];
+            var marks = paper.def.pages.__get(from).TryCast<data.Page>()!.marks;
+            // The page corners and the links in the text. The auto-player can't find the tabs at the side.
+            var links = Enumerable.Range(0, marks.length).Select(m => marks.__get(m)?.TryCast<data.Mark>())
+                .Where(m => !string.IsNullOrEmpty(m?.link) && (m!.link.StartsWith("#") || !string.IsNullOrEmpty(m.text)))
+                .Select(m => m!.link).OrderBy(l => l == "#prev");  // rather go forward than back
+            foreach (var link in links)
+            {
+                var to = link == "#next" ? nav.getNextPageIndex(from) : link == "#prev" ? nav.getPrevPageIndex(from)
+                    : link.StartsWith("#") || !nav.hasPageFromId(link) ? -1 : paper.def.findPageIndex(link);
+                if (to < 0 || !nav.hasPage(to) || firstClick.ContainsKey(to)) continue;
+                firstClick[to] = firstClick[from] ?? link;
+                next.Enqueue(to);
+            }
+        }
+        return null;
+    }
+
+    // Puts the paper in the middle of the desk. Returns true if that isn't possible.
+    bool Open(play.day.booth.Paper paper)
+    {
+        // First put away what is lying around, so there is room, also with six papers.
+        if (dragged == 0 && tidied < 8 && env.getNextDeskItemCleanupDrag() is { } tidy)
+        {
+            tidied++;
+            input.run(tidy.toInputAction(0, null!));
+            return false;
+        }
+        // The auto-player gives us the drag, or null when the paper is already there.
+        var item = paper.deskItem;
+        var desk = env.layout.desk;
+        var size = item.autoGetSizeForPlacement(data.DeskItemPlacement.INNER);
+        var middle = new app.vis.PointData(desk.x + (desk.w - size.x) / 2, env.layout.booth.y + desk.y + (desk.h - size.y) / 2);
+        if (dragged < 3 && env.getDeskItemMoveToInnerDrag(item, middle, null!) is { } drag)
+        {
+            dragged++;
+            input.run(drag.toInputAction(0, null!));
+            return false;
+        }
+        // Small windows have a row of papers to scroll through instead of a desk.
+        if (!(env.get_hasCarousel() ? item.carouselIsInner() : item.get_isOnDesk()))
+        {
+            Plugin.Logger.LogWarning($"READ {Id}: couldn't put it on the desk");
+            return true;
+        }
+        Opened = true;
+        // No text on the other sides, but there is more to see.
+        allSides = Id is not ("Rules" or "Bulletin") && HasMore(env, paper);
         return false;
     }
 }

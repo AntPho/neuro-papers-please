@@ -17,8 +17,8 @@ using System.Text.Json;  // reading and writing JSON
 
 // One decision of Neuro. A "record" is a small class that only holds values.
 // First and Second are the facts to compare for "inspect", or what was picked for "give" and "shoot".
-// Pay is what to pay for, for "end_day".
-record Command(string Name, string? First = null, string? Second = null, string[]? Pay = null);
+// Pay is what to pay for, for "end_day". Wires is the order to cut them in, for "cut_wires".
+record Command(string Name, string? First = null, string? Second = null, string[]? Pay = null, string[]? Wires = null);
 
 // (static: there is only one connection, so other files write Neuro.Ask(...))
 static class Neuro
@@ -29,6 +29,8 @@ static class Neuro
     static Task connected = Task.CompletedTask;  // finished once we are connected
     static volatile bool waiting;  // she still has to answer. volatile = used by several threads
     static int asks;  // how many questions we have asked
+    static volatile int refused;  // how many answers to this question weren't accepted
+    static string? adjusted;  // set when we changed her choice, to tell her
     static readonly SemaphoreSlim RegisterLock = new(1, 1);  // the same kind of lock, for Register
     static string[] registered = System.Array.Empty<string>();  // what she has been told she can do
 
@@ -39,6 +41,7 @@ static class Neuro
         ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away.",
         ["inspect"] = "Highlight two facts in inspect mode to see if they match. If they contradict each other, " +
             "the traveller is questioned.",
+        ["check_rules"] = "Open the rulebook again and read the rules, and the cities of every country. This takes some time.",
         ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records.",
         ["search"] = "Search the traveller with the scanner for hidden items.",
         ["detain"] = "Have the guards arrest the traveller, instead of approving or denying.",
@@ -47,6 +50,8 @@ static class Neuro
         ["poison_passport"] = "Put the poison powder on the passport. It kills whoever touches it.",
         ["shoot"] = "Unlock a gun and shoot from the booth.",
         ["hold_fire"] = "Don't shoot. Leave it to the guards.",
+        ["unscrew_bomb"] = "Take the four screws out of the bomb's cover.",
+        ["cut_wires"] = "Cut the four wires of the bomb, in the order you give. A wrong order makes it explode.",
         ["confiscate_passport"] = "Put the passport in the confiscation drawer instead of giving it back.",
         ["end_day"] = "Pay for the chosen things and go to sleep. Leave the list empty to pay for nothing."
     };
@@ -101,7 +106,9 @@ static class Neuro
             await Register(actions, comparisons.Keys.ToArray());
             allowed = actions.ToArray();
             var ask = ++asks;  // the number of this question
+            refused = 0;
             waiting = true;
+            forced = (state, query);
             // ephemeral_context: she doesn't have to remember all this text after answering.
             await Send("actions/force", new { state, query, ephemeral_context = true, action_names = allowed });
 
@@ -115,10 +122,28 @@ static class Neuro
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 
-    // Tells Neuro something without asking anything, such as the text of the ending.
-    public static async void Tell(string message)
+    static (string State, string Query) forced;  // the last question, to ask it again
+
+    // Her answer wasn't accepted. Neuro tries again by herself, but other AIs may wait for a new question.
+    static async Task AskOnceMore(string error)
     {
-        try { await Send("context", new { message, silent = false }); }  // false = she may react to it
+        var (ask, count) = (asks, refused);
+        await Task.Delay(8000);
+        if (!waiting || ask != asks || count != refused) return;  // she has answered, or it isn't needed any more
+        Plugin.Logger.LogInfo("ASK again, the last answer wasn't accepted");
+        try
+        {
+            await Send("actions/force", new { state = forced.State, query = $"Your last choice wasn't possible: {error} Choose again. {forced.Query}",
+                ephemeral_context = true, action_names = allowed });
+        }
+        catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+    }
+
+    // Tells Neuro something without asking anything, such as the text of the ending.
+    // silent = just so she knows, she isn't expected to react to it
+    public static async void Tell(string message, bool silent = false)
+    {
+        try { await Send("context", new { message, silent }); }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 
@@ -223,6 +248,7 @@ static class Neuro
                 // Is it allowed? error stays null if everything is fine.
                 var error = !waiting || allowed.Contains(name) ? null
                     : name == "deny" ? DenyRule : "That action isn't available right now.";
+                adjusted = null;
                 // Actions with something to fill in: check that too. "ref" lets the function change our command.
                 if (waiting && error == null && name == "inspect") error = ParseInspect(data, ref command);
                 if (waiting && error == null && name == "end_day") error = ParsePay(data, ref command);
@@ -241,8 +267,13 @@ static class Neuro
                 await Send("action/result", new {
                     id,
                     success = error == null, // false makes Neuro try again
-                    message = error ?? (accepted ? "Decision received." : "There is nothing to decide right now.")
+                    message = error ?? (accepted ? adjusted ?? "Decision received." : "There is nothing to decide right now.")
                 });
+                if (waiting && error != null)
+                {
+                    refused++;
+                    _ = AskOnceMore(error);
+                }
                 if (accepted) await Register(new(), System.Array.Empty<string>());  // she has chosen, so take the actions away
             }
         }
@@ -279,7 +310,8 @@ static class Neuro
                 picked.Add(value);
             }
             // "with" makes a copy with some values changed. Second stays null if there is only one setting.
-            command = command with { First = picked[0], Second = picked.ElementAtOrDefault(1) };
+            if (picked.Distinct().Count() < picked.Count) return "Use each one only once.";
+            command = command with { First = picked[0], Second = picked.ElementAtOrDefault(1), Wires = command.Name == "cut_wires" ? picked.ToArray() : null };
             return null;
         }
         catch (Exception) { return $"This needs: {string.Join(", ", settings.Keys)}."; }
@@ -296,7 +328,16 @@ static class Neuro
             if (pay.FirstOrDefault(p => !bills.ContainsKey(p)) is { } unknown) return $"'{unknown}' isn't on the list.";
             // Add up the costs and see if she can afford it.
             var cost = pay.Sum(p => bills[p]);
-            if (pay.Length > 0 && cost > money) return $"That costs {cost}, but you only have {money}. Pick less.";
+            if (pay.Length > 0 && cost > money)
+            {
+                if (refused < 2)
+                    return $"{string.Join(" + ", pay.Select(p => $"{p} {bills[p]}"))} = {cost}, but you only have {money}. " +
+                        $"Leave out bills of at least {cost - money} together.";
+                // The third time: pay in the order she gave, until the money is gone.
+                var left = money;
+                pay = pay.Where(p => { if (bills[p] > left) return false; left -= bills[p]; return true; }).ToArray();
+                adjusted = $"There wasn't enough money for everything. Paid: {(pay.Length == 0 ? "nothing" : string.Join(", ", pay))}.";
+            }
             command = command with { Pay = pay };
             return null;
         }

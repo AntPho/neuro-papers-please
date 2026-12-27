@@ -56,8 +56,6 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 |---|---|---|
 | `StartPlaying` | true | Whether the AI takes control when the game starts. With false, you play until you press the key. |
 | `SwitchKey` | F8 | The key that switches between you and the AI. |
-| `GlanceChance` | 0.1 | How often the AI is told that something looks fine without inspecting it. 0 = never, 1 = always. |
-| `GlanceWrongChance` | 0.1 | The same for things that look wrong. Lower is harder and fairer. |
 | `FastTest` | false | Runs the game about 3x too fast, for testing. |
 
 The mod connects to `ws://localhost:8000`, or to the address in the `NEURO_SDK_WS_URL` environment variable.
@@ -104,6 +102,7 @@ $env:NEURO_STORY_FILE = "C:\temp\test-story.json"
 | `NEURO_TEST_DAY` | Loads the save of this day instead of the latest one |
 | `NEURO_SKIP_DAY` | Jumps to this day right after loading |
 | `NEURO_SKIP_TRAVELER` | Jumps to a visitor by the game's own name, such as `RESISTER` |
+| `NEURO_TEST_VISITORS` | Puts these visitors at the front of the queue, such as `TIME_BOMBER,PRISON_GUARD_BOMB` on day 15 |
 | `NEURO_SKIP_END` | Jumps to an ending. The log lists the possible names. |
 | `NEURO_STORY_FILE` | Where the memory of special visitors is kept |
 
@@ -118,13 +117,15 @@ Start with `Tick` in `Auto.cs`: it runs every frame and calls everything else.
 | `Neuro.cs` | Connection with Neuro: questions and decisions |
 | `Desk.cs` | Turns the papers in the booth into text |
 | `Inspector.cs` | Compares two facts in inspect mode |
-| `PaperReader.cs` | Opens notes and turns photos over |
+| `PaperReader.cs` | Opens papers on the desk and turns their pages |
 | `Shooter.cs` | Shooting during attacks |
+| `Bomb.cs` | Disarming the time bomb of day 15 |
+| `Looks.cs` | Describes the traveller, photos and seals in words |
 | `Night.cs` | The bills in the evening |
 | `Menu.cs` | Title screen, loading a save, newspaper |
 | `Story.cs` | Remembers special visitors |
 
-The AI should only get what a player could see. The hints in the settings are the one exception.
+The AI only knows what has been on screen, from that moment on. It gets the text of a paper when the paper is opened on the desk, and hears what people say as they say it. It can open the rulebook again to check the rules. Pictures are described in words, such as "looks like a woman, about 170 cm tall" or "this photo looks different from the person". Wrong dates, names, numbers and cities it has to find itself.
 
 ## License
 
