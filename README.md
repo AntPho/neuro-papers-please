@@ -6,6 +6,17 @@ The AI reads the papers as text and picks what to do. The mod then does it on sc
 
 > **Work in progress.** Tested mostly on the first days of the story.
 
+## Preview: custom characters
+
+A second mod, still in progress, adds new people to the queue. They come on a random day with a random passport, and sometimes something is wrong with their papers. **It is not in the download yet.**
+
+| Neuro and Crelly | Evil and Camila |
+|---|---|
+| [![Neuro is denied, Crelly is allowed](media/neuro-and-crelly.gif)](media/neuro-and-crelly.mp4) | [![Evil is allowed, Camila is denied](media/evil-and-camila.gif)](media/evil-and-camila.mp4) |
+| The photo in Neuro's passport is a turtle. | Camila has to be searched, and she hides a gun. |
+
+Click a preview for the full video. These are test recordings: the game runs about 3x too fast, the visitors were chosen for the test, and a script made the decisions instead of an AI.
+
 ## How to run
 
 You need Windows and **Papers, Please** on Steam.
@@ -103,4 +114,4 @@ The AI should only get what a player could see. The hints in the settings are th
 
 [MIT](LICENSE). The zip also contains [BepInEx](https://github.com/BepInEx/BepInEx), which has its own license (LGPL-2.1).
 
-This is a fan project, not made by the makers of Papers, Please or Neuro-sama.
+This is a fan project, not made by the makers of Papers, Please or Neuro-sama. The characters in the previews and their artwork belong to their creators and are not covered by the MIT license. Neuro-sama's design and art are by @annytf.
