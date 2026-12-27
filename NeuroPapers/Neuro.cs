@@ -31,13 +31,16 @@ static class Neuro
     static int asks;  // how many questions we have asked
     static volatile int refused;  // how many answers to this question weren't accepted
     static string? adjusted;  // set when we changed her choice, to tell her
+    // What she can fill in as the result of her check, for "approve".
+    const string Fine = "nothing is wrong", Wrong = "something is wrong";
     static readonly SemaphoreSlim RegisterLock = new(1, 1);  // the same kind of lock, for Register
     static string[] registered = System.Array.Empty<string>();  // what she has been told she can do
 
     // What each action does, in words. Neuro reads these when she chooses.
     static readonly Dictionary<string, string> Descriptions = new()
     {
-        ["approve"] = "Stamp APPROVED, hand the papers back and let the traveller in.",
+        ["approve"] = "Stamp APPROVED, hand the papers back and let the traveller in. First write down what you compared, " +
+            "with the values: dates, sex, names, numbers and today's rules. Then say if anything is wrong.",
         ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away.",
         ["inspect"] = "Highlight two facts in inspect mode to see if they match. If they contradict each other, " +
             "the traveller is questioned.",
@@ -90,10 +93,12 @@ static class Neuro
     //   query       = the question
     //   actions     = the names of what she may pick
     //   comparisons = what "inspect" can compare
+    //   news        = only what she doesn't know yet. If this is given, she may act freely first: she hears the
+    //                 news, then gets a reminder, and only then the question that she has to answer.
     //   toPay, credits, toChoose = only for the evening, and for "give" and "shoot"
     public static async void Ask(string state, string query, List<string> actions, Dictionary<string, Command> comparisons,
         Dictionary<string, int>? toPay = null, int credits = 0,
-        Dictionary<string, Dictionary<string, string[]>>? toChoose = null)
+        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null)
     {
         try
         {
@@ -103,23 +108,57 @@ static class Neuro
             bills = toPay ?? new();
             money = credits;
             choices = toChoose ?? new();
-            await Register(actions, comparisons.Keys.ToArray());
             allowed = actions.ToArray();
             var ask = ++asks;  // the number of this question
             refused = 0;
-            waiting = true;
             forced = (state, query);
+            waiting = true;  // before Register, because she can act as soon as she knows the actions
+            await Register(actions, comparisons.Keys.ToArray());
+
+            // Whether this question is still open. After a refused answer, AskOnceMore goes on with it.
+            bool Open() => waiting && ask == asks && refused == 0;
+            if (news != null && Settings.FreeActions)
+            {
+                if (!Open()) return;
+                await Send("context", new { message = news, silent = false });
+                await Task.Delay(Settings.NudgeSeconds * 1000);
+                if (!Open()) return;
+                Plugin.Logger.LogInfo("ASK reminder");
+                await Send("context", new { message = "The person at your booth is still waiting. Use one of your actions: " +
+                    string.Join(", ", allowed) + ".", silent = false });
+                await Task.Delay(Settings.NudgeSeconds * 1000);
+                if (!Open()) return;
+                Plugin.Logger.LogInfo("ASK forced, she didn't act by herself");
+            }
             // ephemeral_context: she doesn't have to remember all this text after answering.
             await Send("actions/force", new { state, query, ephemeral_context = true, action_names = allowed });
 
-            // Only a warning in the log, in case no answer comes. "ask == asks": it is still the same question.
-            await Task.Delay(20_000);
-            if (waiting && ask == asks)
-                Plugin.Logger.LogWarning("Neuro: no answer after 20 s. Check that Gary isn't paused, e.g. because " +
-                    "the daily limit of free AI requests is used up. If you use Randy, " +
-                    "restart it: it gets stuck when the game closes in the middle of an action.");
+            await KeepAsking(ask, refused);
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+    }
+
+    // Gary drops a question if the AI fails to answer it a few times. Without this the game would wait forever.
+    // Only two more times: every question can cost tokens. ask and count tell if it is still the same question.
+    static async Task KeepAsking(int ask, int count)
+    {
+        bool Open() => waiting && ask == asks && count == refused;
+        await Task.Delay(20_000);
+        if (Open())
+            Plugin.Logger.LogWarning("Neuro: no answer after 20 s. Check that Gary isn't paused, e.g. because " +
+                    "the daily limit of free AI requests is used up. If you use Randy, " +
+                    "restart it: it gets stuck when the game closes in the middle of an action.");
+        for (var again = 1; again <= 2; again++)
+        {
+            await Task.Delay(40_000);  // a slow AI may still be thinking
+            if (!Open()) return;
+            Plugin.Logger.LogInfo($"ASK again, still no answer ({again} of 2)");
+            await Send("actions/force", new { state = forced.State, query = $"You haven't answered yet. {forced.Query}",
+                ephemeral_context = true, action_names = allowed });
+        }
+        await Task.Delay(40_000);
+        if (Open()) Plugin.Logger.LogWarning("Neuro: still no answer, so I stop asking. In Gary, turn off the option that lets the " +
+            $"AI do nothing. Press {Settings.SwitchKey} to play yourself, and once more to let the AI try again.");
     }
 
     static (string State, string Query) forced;  // the last question, to ask it again
@@ -135,6 +174,7 @@ static class Neuro
         {
             await Send("actions/force", new { state = forced.State, query = $"Your last choice wasn't possible: {error} Choose again. {forced.Query}",
                 ephemeral_context = true, action_names = allowed });
+            await KeepAsking(ask, count);
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
@@ -177,6 +217,19 @@ static class Neuro
                         type = "object",
                         properties = new { compare = new { type = "string", @enum = comparisons } },
                         required = new[] { "compare" }
+                    }
+                },
+                // approve: what she compared, and only then the result. Writing it down makes AIs look before they decide.
+                "approve" => new {
+                    name,
+                    description = Descriptions[name],
+                    schema = new {
+                        type = "object",
+                        properties = new {
+                            compared = (object)new { type = "string" },
+                            result = (object)new { type = "string", @enum = new[] { Fine, Wrong } }
+                        },
+                        required = new[] { "compared", "result" }
                     }
                 },
                 // end_day: a list with any number of bills
@@ -251,6 +304,7 @@ static class Neuro
                 adjusted = null;
                 // Actions with something to fill in: check that too. "ref" lets the function change our command.
                 if (waiting && error == null && name == "inspect") error = ParseInspect(data, ref command);
+                if (waiting && error == null && name == "approve") error = ParseApprove(data);
                 if (waiting && error == null && name == "end_day") error = ParsePay(data, ref command);
                 if (waiting && error == null && choices.TryGetValue(name ?? "", out var settings))
                     error = ParseChoice(data, settings, ref command);
@@ -278,6 +332,22 @@ static class Neuro
             }
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+    }
+
+    // She can't approve while she says herself that something is wrong. We don't tell her whether she is right.
+    // Returns an error message, or null if it is fine. Without a text we just accept it.
+    static string? ParseApprove(JsonElement data)
+    {
+        try
+        {
+            using var args = JsonDocument.Parse(data.GetProperty("data").GetString() ?? "");
+            Plugin.Logger.LogInfo($"COMPARED {args.RootElement}");
+            // After two times, or if she can't do anything about it, it is her choice.
+            if (args.RootElement.GetProperty("result").GetString() != Wrong || refused >= 2) return null;
+            if (allowed.Contains("inspect")) return "You say that something is wrong. Inspect that first, or approve if nothing is wrong after all.";
+            return allowed.Contains("deny") ? "You say that something is wrong. Deny, or approve if nothing is wrong after all." : null;
+        }
+        catch (Exception) { return null; }
     }
 
     // Looks up what to compare. Returns an error message, or null if it is fine.

@@ -90,7 +90,7 @@ static class Auto
         "- Fingerprints and pictures without a description can only be checked by inspecting them.\n" +
         "- You read the bulletin and the rulebook when you opened them. Only the rulebook page of this person's country is repeated here. Use check_rules to read all rules again, but only if you need them.\n" +
         "- Nobody tells you when something is wrong. Read the papers and find the mistakes yourself.\n" +
-        "- Don't inspect everything. You can read text yourself, so only inspect what looks wrong or what isn't described.\n" +
+        "- You can read text yourself, so there is no need to inspect everything. But always inspect what looks wrong, before you approve.\n" +
         "- After a discrepancy the traveller is questioned. They may hand over a missing paper or explain it, and " +
         "new options may appear, such as searching, fingerprinting or detaining.\n";
 
@@ -120,6 +120,8 @@ static class Auto
         said.Clear();
         checkedRules = false;
         again.Clear();
+        told.Clear();
+        introduced = false;
         Happened("A new person walks up to your booth.");
         // From here on: first wait for the papers (asking), then ask Neuro.
         calling = sawWorking = pending = false;
@@ -181,7 +183,30 @@ static class Auto
     // have the conversation in them too. Silent: she isn't asked to react to every line.
     static void Happened(string what)
     {
-        if (playing && Neuro.Connected) Neuro.Tell(what, silent: true);
+        if (!playing || !Neuro.Connected) return;
+        told.Add("- " + what);  // see OnlyNew
+        Neuro.Tell(what, silent: true);
+    }
+
+    // The lines Neuro knows already: about this traveller, and those that stay true all day.
+    static readonly HashSet<string> told = new(), toldToday = new();
+    static bool introduced;  // she has had a question with everything about this traveller
+
+    // Takes everything out of a text that she knows already. Headings stay if there is something new below.
+    // today = remember it for the whole day, not only for this traveller
+    // (The list "Not checked yet" is left out here, Ask adds it every time.)
+    static string OnlyNew(string text, bool today = false)
+    {
+        var result = "";
+        foreach (var section in ("\n" + text).Split("\n## ").Where(s => s.Trim() != ""))
+        {
+            var lines = section.Trim('\n').Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+            if (lines[0].StartsWith("Not checked yet")) continue;
+            // Add() is false for a line that is in the list already
+            var news = lines.Skip(1).Where(l => l != "" && !toldToday.Contains(l) && (today ? toldToday : told).Add(l)).ToList();
+            if (news.Count > 0) result += $"## {lines[0]}\n{string.Join("\n", news)}\n";
+        }
+        return result;
     }
 
     // Who plays. wanted = Neuro should play (the setting, or the switch key), playing = she does now.
@@ -400,6 +425,7 @@ static class Auto
         }
         Story.NewDay(env.getDayId());  // Story.cs forgets what it knew of this day and later ones
         Plugin.Logger.LogInfo($"DAY is number {env.getDayId()}, attack planned: {(skipped ? env.getDay()?.attack?.ToString() : "?")}");
+        toldToday.Clear();
         Happened($"Day {env.getDayId()} starts. You are in your booth.");
         StartCalling();
         briefing = true;
@@ -572,6 +598,8 @@ static class Auto
         var message = Desk.Read(env!, paper, paper.pageIndex);
         Plugin.Logger.LogInfo($"SHOWN {message}");
         Neuro.Tell(message, silent: true);
+        // Papers that don't leave with the traveller, such as the rulebook, she knows all day
+        (IsTheirs(paper) ? told : toldToday).UnionWith(message.Split('\n').Skip(1));
         return true;
     }
 
@@ -854,10 +882,17 @@ static class Auto
         }
 
         // Also in the text, not only in the action's list, so she thinks about them before approving
-        if (hasPassport && comparisons.Count > 0)
-            state += "## Not checked yet: read and compare these yourself\n- " + string.Join("\n- ", comparisons.Keys) + "\n";
+        var notChecked = hasPassport && comparisons.Count > 0
+            ? "## Not checked yet: read and compare these yourself\n- " + string.Join("\n- ", comparisons.Keys) + "\n" : "";
+        state += notChecked;
 
         // Put the parts together: how to check + what she remembers + what is on the desk.
+        // The first question about a person has all their papers, the rules and the conversation together, even
+        // though she has seen them: spread over older messages, AIs overlook them and approve everybody.
+        // After that only what is new, and what is left to check.
+        var onlyNew = OnlyNew(state);  // also remembers the lines, so call it every time
+        var news = OnlyNew(HowTo + Story.Text(), true) + (introduced ? onlyNew + notChecked : state);
+        introduced = true;
         state = HowTo + Story.Text() + state;
         // The question itself. Every (a ? b : c) means: b if a is true, or else c.
         var query = "You are the border inspector. Check the traveller's papers against each other, today's date and the " +
@@ -865,7 +900,7 @@ static class Auto
             (hasPassport ? "Read the expiration dates first. " : "") +
             (items.Count > 0 && canStamp ? $"This person would take something from you ({string.Join(", ", items)}). " +
                 "If you want to give it, do that before you stamp. " : "") +
-            (hasPassport && canStamp ? "Approve if everything seems in order. " : "") +
+            (hasPassport && canStamp ? "Approve only if you have compared everything and nothing is wrong. " : "") +
             (foundDiscrepancy && canStamp ? "You found a discrepancy: the ministry expects you to deny the traveller " +
                 "unless it was cleared up, and fines you for mistakes. " : "") +
             (Story.Text() != "" || remarkable || maybeVisitor ? "People may ask favours of you or offer you something. " +
@@ -873,12 +908,15 @@ static class Auto
             (canStamp && !hasPassport ? "There is no passport to stamp, only a visa slip: deny the traveller with it. "
                 : comparisons.Count > 0 && !hasPassport ? "There is no passport to stamp, so inspect what is missing. " : "") +
             (canStamp && !actions.Contains("deny") ? Neuro.DenyRule : "");
+        // For when she may act freely: the same sentences, but only those she hasn't had yet.
+        news += string.Concat(query.Split(". ", StringSplitOptions.RemoveEmptyEntries)
+            .Where(s => told.Add(s)).Select(s => s.TrimEnd(' ', '.') + ". ")) + $"What do you do now? You can: {string.Join(", ", actions)}.";
         Plugin.Logger.LogInfo($"ASK {string.Join(", ", actions)} (to stamp: {toStamp?.idWithIndex ?? "nothing"}, {comparisons.Count} inspections)\n{state}");
         askedAbout = Options(booth);  // WatchBooth compares with this
         pending = true;
         // Send it. The answer comes in through Decisions, some time later.
         Neuro.Ask(state, query, actions, comparisons,
-            toChoose: new() { ["give"] = new() { ["item"] = items.ToArray() } });
+            toChoose: new() { ["give"] = new() { ["item"] = items.ToArray() } }, news: news);
     }
 
     // Asks what to do with the time bomb, if there is something to do. The guard explains it, and Neuro

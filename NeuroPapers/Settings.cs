@@ -19,6 +19,11 @@ static class Settings
             "Press this key in the game to play yourself, and again to let Neuro play. Examples: F8, Home, Insert.").Value;
         if (Enum.TryParse<KeyCode>(key, true, out var code)) SwitchKey = code;
         else Plugin.Logger.LogWarning($"SwitchKey '{key}' isn't a key, using {SwitchKey}");
+        FreeActions = file.Bind("Control", "FreeActions", true,
+            "true = Neuro hears what is new and acts when she wants. If she does nothing she gets a reminder, and then " +
+            "she has to choose. false = she has to choose right away, every time.").Value;
+        NudgeSeconds = System.Math.Max(3, file.Bind("Control", "NudgeSeconds", 12,
+            "With FreeActions: seconds until the reminder, and again as long until she has to choose.").Value);
         FastTest = file.Bind("Testing", "FastTest", false,
             "Runs the game about 3x too fast, to test several days quickly. Keep it off for normal play.").Value;
     }
@@ -26,5 +31,7 @@ static class Settings
     // Others can read these, only this class can change them ("private set").
     public static bool StartPlaying { get; private set; }
     public static KeyCode SwitchKey { get; private set; } = KeyCode.F8;
+    public static bool FreeActions { get; private set; }
+    public static int NudgeSeconds { get; private set; }
     public static bool FastTest { get; private set; }
 }
