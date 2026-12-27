@@ -13,7 +13,7 @@ An optional second mod adds Neuro, Evil, Camila and Crelly to the queue. They co
 | Neuro and Crelly | Evil and Camila |
 |---|---|
 | [![Neuro is denied, Crelly is allowed](media/neuro-and-crelly.gif)](media/neuro-and-crelly.mp4) | [![Evil is allowed, Camila is denied](media/evil-and-camila.gif)](media/evil-and-camila.mp4) |
-| The photo in Neuro's passport is a turtle. | Camila has to be searched, and she hides a gun. |
+| The photo in Neuro's passport is Vedal. | Camila has to be searched, and she hides a gun. |
 
 Click a preview for the full video. These are test recordings: the game runs about 3x too fast, the visitors were chosen for the test, and a script made the decisions instead of an AI.
 
@@ -45,7 +45,7 @@ Each of them can come from day 3 to 30, with a 20% chance per day. They can come
 Every character has a folder in `BepInEx\plugins\NeuroCharacters\characters`. Restart the game after changing something.
 
 - **Change when they come:** edit the first lines of `character.txt`. For example, `days 5` and `chance 100` means always on day 5. With `once yes` they only visit once per story.
-- **Remove one character:** delete their folder. The turtle never comes, it is only used as a wrong photo.
+- **Remove one character:** delete their folder. Vedal never comes, he is only used as a wrong photo.
 - **Remove all of them:** delete the `NeuroCharacters` folder. Your saves keep working.
 
 ## Settings
