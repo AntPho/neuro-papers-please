@@ -17,8 +17,11 @@ class Inspector
     public string First => first;
     public string Second => second;
     readonly data.CorrelationPair pair;  // the same two facts, in the game's own form
-    Phase phase = Phase.Tidy;  // the step we are at
-    long deadline = Environment.TickCount64 + 45_000;  // give up after 45 seconds
+    Phase phase;  // the step we are at
+    bool tidied;  // the desk has been cleared
+    string[] onDesk = System.Array.Empty<string>();  // which of the two papers are on the desk
+    int pushedAway;  // how often one of them left it
+    long deadline;
     long readUntil;  // keep the result on screen until then
 
     // The outcome. Everyone can read it, only this class can change it ("private set").
@@ -32,6 +35,11 @@ class Inspector
         (this.env, this.input, this.first, this.second) = (env, input, first, second);
         pair = new data.CorrelationPair(first, second);
         Result = $"{first} vs {second}: could not be compared.";  // until we know better
+        // The papers can stay on the desk: the auto-player gets the one it needs to the front. Only if that doesn't
+        // work, or in small windows, everything is put away first.
+        tidied = env.get_hasCarousel();
+        phase = tidied ? Phase.Tidy : Phase.Select;
+        deadline = Environment.TickCount64 + (tidied ? 45_000 : Auto.Ms(20_000));
     }
 
     // Call when the fake mouse is idle. Returns true when finished.
@@ -63,11 +71,16 @@ class Inspector
 
             // Step 2: the game tells us the next click or drag, or null when both are selected.
             case Phase.Select: // opens inspect mode, turns pages and clicks both facts
+                // On a full desk, making room for one paper can push the other one away, over and over. Then clear it.
+                var papers = new[] { first, second }.Select(f => f.Split('/')[0]).Where(id => env.findDeskItemWithId(id)?.get_isOnDesk() == true).ToArray();
+                pushedAway += onDesk.Except(papers).Count();
+                onDesk = papers;
+                if (!tidied && pushedAway >= 2) { Go(Phase.Close); return false; }
                 var drag = env.getNextInspectDrag(pair);
                 if (drag != null) Run(drag);
                 else
                 {
-                    readUntil = now + Auto.Ms(1500);
+                    readUntil = now + Auto.Ms(1000);
                     Go(Phase.Read);
                 }
                 return false;
@@ -100,7 +113,15 @@ class Inspector
 
             // Step 4 (Close): press the inspect button until inspect mode is closed.
             default:
-                if (!env.isInspectUiOpen()) return true;
+                if (!env.isInspectUiOpen())
+                {
+                    if (!Failed || tidied) return true;
+                    // Try once more with an empty desk.
+                    tidied = true;
+                    deadline = now + 45_000;
+                    Go(Phase.Tidy);
+                    return false;
+                }
                 Click(env.getInspectButtonCenter());
                 return false;
         }

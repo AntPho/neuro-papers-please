@@ -18,9 +18,9 @@ class PaperReader
     int tidied, dragged;  // how often we moved other papers away, and this one to the middle
     bool allSides;  // it has more sides than those with text, such as a photo: look at every one
 
-    readonly bool aside;  // leave the other papers on the desk, instead of putting them away first
-    // Put it more to the right, so there is room for the wanted list. The game puts that at the left.
-    public bool Right { get; init; }
+    readonly bool aside;  // leave the traveller's other papers on the desk, instead of putting them away first
+    // Where on the desk: 0 = left, 1 = right
+    public double Place { get; init; } = 0.5;
 
     // The page it should be open on at the end, such as "criminals". Empty = doesn't matter
     public string EndOn { get; init; } = "";
@@ -78,7 +78,10 @@ class PaperReader
             if (end < 0 || end == paper.pageIndex) return true;
             unread.Add(end);  // go there
         }
-        var link = allSides ? NextLink(env, paper) : LinkTo(paper, unread);
+        // In order, like in a book: the first unread page after this one, or else the first of all. If there is no way
+        // to that page, any other.
+        var following = unread.Where(p => p > page).DefaultIfEmpty(unread.DefaultIfEmpty(-1).Min()).Min();
+        var link = allSides ? NextLink(env, paper) : LinkTo(paper, new() { following }) ?? LinkTo(paper, unread);
         if (string.IsNullOrEmpty(link)) return true;
         // The auto-player confuses the two page corners, so point it to the right one.
         var drag = link == "#next"
@@ -117,11 +120,24 @@ class PaperReader
         return null;
     }
 
-    // Puts the paper in the middle of the desk. Returns true if that isn't possible.
+    // The drag that brings one paper back to its place at the left. If something lies on top of it, that is moved first.
+    DeskItemDrag? PutAway(play.day.booth.Paper old)
+    {
+        var item = old.deskItem;
+        if (env.getDeskItemExposureDrag(item) is { } expose) return expose;
+        var spot = env.getDeskItemParkingSpot(item, null!);
+        if (spot == null) return null;
+        var rect = Reflect.field(spot, "rect").Cast<app.vis.Rect>();
+        var placement = Reflect.field(spot, "placement").Cast<data.DeskItemPlacement>();
+        return DeskItemDrag.drag(item, placement, new app.vis.PointData(rect.x + rect.w / 2, rect.y + rect.h / 2));
+    }
+
+    // Puts the paper on its place on the desk. Returns true if that isn't possible.
     bool Open(play.day.booth.Paper paper)
     {
-        // First put away what is lying around, so there is room, also with six papers.
-        if (!aside && dragged == 0 && tidied < 8 && env.getNextDeskItemCleanupDrag() is { } tidy)
+        // First put away what is lying around, so there is room.
+        var tidy = dragged > 0 || tidied >= 8 ? null : !aside ? env.getNextDeskItemCleanupDrag() : Auto.InTheWay(Id) is { } old ? PutAway(old) : null;
+        if (tidy != null)
         {
             tidied++;
             input.run(tidy.toInputAction(0, null!));
@@ -131,7 +147,7 @@ class PaperReader
         var item = paper.deskItem;
         var desk = env.layout.desk;
         var size = item.autoGetSizeForPlacement(data.DeskItemPlacement.INNER);
-        var middle = new app.vis.PointData(desk.x + (desk.w - size.x) * (Right ? 0.85 : 0.5), env.layout.booth.y + desk.y + (desk.h - size.y) / 2);
+        var middle = new app.vis.PointData(desk.x + (desk.w - size.x) * Place, env.layout.booth.y + desk.y + (desk.h - size.y) / 2);
         if (dragged < 3 && env.getDeskItemMoveToInnerDrag(item, middle, null!) is { } drag)
         {
             dragged++;

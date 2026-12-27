@@ -71,7 +71,6 @@ static class Neuro
         ? $"Put the {name[Open.Length..].Replace('_', ' ')} on your desk and read it." : Descriptions[name];
     static volatile bool found;  // she has found a discrepancy with this person, or can't look for one
     static volatile bool warned;  // she has been told that she hasn't
-    static volatile bool unopened;  // there are documents she hasn't opened
     static volatile string[] allowed = System.Array.Empty<string>();         // actions in the current force
     static volatile Dictionary<string, int> bills = new();            // what "end_day" accepts, with the costs
     static volatile int money;  // what she can spend in the evening
@@ -109,13 +108,11 @@ static class Neuro
     //   news        = only what she doesn't know yet. If this is given, she may act freely first: she hears the news,
     //                 is poked now and then, and only gets the question that she has to answer if she does nothing.
     //   discrepancy = whether she has found something wrong herself. If not, she has to choose "deny" twice.
-    //   closed      = there are documents she hasn't opened. Then Auto.cs opens them before she has to choose.
-    //   now         = she has to choose right away
     //   toPay, credits, toChoose = only for the evening, and for actions with something to pick, such as "inspect"
     public static async void Ask(string state, string query, List<string> actions,
         Dictionary<string, int>? toPay = null, int credits = 0,
         Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null,
-        bool discrepancy = true, bool closed = false, bool now = false)
+        bool discrepancy = true)
     {
         try
         {
@@ -128,26 +125,25 @@ static class Neuro
             hurry = news == null;
             found = discrepancy;
             warned = false;
-            unopened = closed;
             var ask = ++asks;  // the number of this question
             refused = 0;
             forced = (state, query);
             waiting = true;  // before Register, because she can act as soon as she knows the actions
             await Register();
             if (news is { Length: > 0 } && Settings.FreeActions) await Send("context", new { message = news, silent = true });
-            await Wait(ask, now);
+            await Wait(ask);
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 
     // Waits until she does something: first some pokes, then the question that she has to answer.
     // This only runs while she can act, so stamping papers and people walking in don't count.
-    static async Task Wait(int ask, bool now = false)
+    static async Task Wait(int ask)
     {
         var count = refused;
         // Whether this question is still open. After a refused answer, AskOnceMore goes on with it.
         bool Open() => waiting && ask == asks && count == refused;
-        if (!hurry && !now && Settings.FreeActions)
+        if (!hurry && Settings.FreeActions)
         {
             var force = Environment.TickCount64 + Settings.ForceSeconds * 1000;
             while (true)
@@ -163,11 +159,6 @@ static class Neuro
             var rest = force - Environment.TickCount64;
             if (rest > 0) await Task.Delay((int)rest);
             if (!Open()) return;
-            if (unopened)
-            {
-                Auto.GaveUp = true;  // Auto.Tick() opens the documents, and asks again
-                return;
-            }
             Plugin.Logger.LogInfo("ASK forced, she didn't act by herself");
         }
         // ephemeral_context: she doesn't have to remember all this text after answering.
@@ -372,6 +363,16 @@ static class Neuro
                     if (open) Auto.BookAsked = true;  // Auto.Tick() does the rest
                     continue;
                 }
+                // She has just opened a document, and wants to open another one too. That one is next.
+                if (!waiting && name != null && name.StartsWith(Open) && allowed.Contains(name))
+                {
+                    Plugin.Logger.LogInfo($"DECISION {name} (accepted: True, next)");
+                    allowed = allowed.Where(a => a != name).ToArray();
+                    await Send("action/result", new { id, success = true, message = "You open it next." });
+                    Auto.AlsoOpen.Enqueue(name);
+                    await Register();
+                    continue;
+                }
                 var command = new Command(name ?? "");
                 // Is it allowed? error stays null if everything is fine.
                 var error = !waiting || allowed.Contains(name) ? null
@@ -388,7 +389,8 @@ static class Neuro
                 if (accepted)
                 {
                     waiting = false;
-                    allowed = System.Array.Empty<string>();  // she has chosen, so take the actions away
+                    // She has chosen, so take the actions away. Only the other documents can still be opened.
+                    allowed = command.Name.StartsWith(Open) ? allowed.Where(a => a.StartsWith(Open) && a != name).ToArray() : System.Array.Empty<string>();
                     hurry = false;
                 }
 

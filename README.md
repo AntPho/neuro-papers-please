@@ -4,7 +4,7 @@ A mod that lets [Neuro-sama](https://github.com/VedalAI/neuro-sdk) (or another A
 
 The AI reads the papers as text and picks what to do. The mod then does it on screen with a fake mouse, like a real player: inspecting, stamping, calling the next person and paying the bills in the evening.
 
-The AI opens every document itself. If it does nothing for a while, the mod opens the rest and it has to choose. It can approve or deny whenever it wants, but if it denies someone without having found a discrepancy, the mod warns it once about the fine and it has to choose again. The mod never tells it whether a person is allowed in.
+The AI opens every document itself. It can choose several at once, and they stay on the desk until the person leaves. The rulebook lies there all day. If it does nothing for a while, it has to choose something. It can approve or deny whenever it wants, but if it denies someone without having found a discrepancy, the mod warns it once about the fine and it has to choose again. The mod never tells it whether a person is allowed in.
 
 > **Work in progress.** Tested mostly on the first days of the story.
 
@@ -59,6 +59,7 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 | `StartPlaying` | true | Whether the AI takes control when the game starts. With false, you play until you press the key. |
 | `SwitchKey` | F8 | The key that switches between you and the AI. |
 | `FreeActions` | true | The AI hears what is new and acts when it wants. If it does nothing it is poked now and then, and in the end it has to choose. With false, it has to choose right away every time. |
+| `OpenDocuments` | true | The AI opens every document itself. With false the mod opens them, which costs fewer AI requests. |
 | `PokeSeconds` | 4 | About how many seconds between two pokes. Every poke can cost an AI request, so use more seconds with a free model. |
 | `ForceSeconds` | 20 | Seconds without an action until it has to choose. Only counts while it can act. |
 | `FastTest` | false | Runs the game about 3x too fast, for testing. |

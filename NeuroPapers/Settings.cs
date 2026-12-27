@@ -22,6 +22,8 @@ static class Settings
         FreeActions = file.Bind("Control", "FreeActions", true,
             "true = Neuro hears what is new and acts when she wants. If she does nothing she is poked now and then, and in " +
             "the end she has to choose. false = she has to choose right away, every time.").Value;
+        OpenDocuments = file.Bind("Control", "OpenDocuments", true,
+            "With FreeActions: true = Neuro opens every document herself. false = they are opened for her, which costs fewer AI requests.").Value;
         PokeSeconds = System.Math.Max(2, file.Bind("Control", "PokeSeconds", 4,
             "With FreeActions: about how many seconds between two pokes. Every poke can cost an AI request.").Value);
         ForceSeconds = System.Math.Max(3, file.Bind("Control", "ForceSeconds", 20,
@@ -34,6 +36,7 @@ static class Settings
     public static bool StartPlaying { get; private set; }
     public static KeyCode SwitchKey { get; private set; } = KeyCode.F8;
     public static bool FreeActions { get; private set; }
+    public static bool OpenDocuments { get; private set; }
     public static int PokeSeconds { get; private set; }
     public static int ForceSeconds { get; private set; }
     public static bool FastTest { get; private set; }
