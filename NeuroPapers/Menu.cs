@@ -44,7 +44,7 @@ static class Menu
         {
             Log("skip the title animation");
             nextLook = now + 300;
-            return test.auto.Action.Click(0, new app.vis.PointData(view.x + view.w / 2, view.y + view.h / 2));
+            return Click(view);
         }
         // Which button is next on this screen?
         var (name, button) = Choose(screen);
@@ -114,9 +114,12 @@ static class Menu
         }
         if (now < pageUntil) return null;
         pageUntil = now + AfterClick;  // click again if it didn't react
-        var rect = next.worldRect();
-        return test.auto.Action.Click(0, new app.vis.PointData(rect.x + rect.w / 2, rect.y + rect.h / 2));
+        return Click(next.worldRect());
     }
+
+    // A click in the middle of a rectangle. 0 = no delay.
+    public static test.auto.Action Click(app.vis.Rect rect) =>
+        test.auto.Action.Click(0, new app.vis.PointData(rect.x + rect.w / 2, rect.y + rect.h / 2));
 
     // Writes a line in the log, with the time since the game was started.
     static void Log(string text) =>

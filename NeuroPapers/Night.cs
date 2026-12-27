@@ -71,7 +71,7 @@ static class Night
         if (wrong != null && clicks++ < optional.Count + 5)  // clicks: don't try forever
         {
             Plugin.Logger.LogInfo($"NIGHT {(wrong.budgetLine.enabled ? "untick" : "tick")} {wrong.budgetLine.name}");
-            return Click(wrong.worldRect());
+            return Menu.Click(wrong.worldRect());
         }
         if (wrong != null) Plugin.Logger.LogWarning($"NIGHT couldn't change {wrong.budgetLine.name}");
 
@@ -80,12 +80,8 @@ static class Night
         if (sleep == null) return null;
         Plugin.Logger.LogInfo($"NIGHT sleep, {budget.get_total()} credits left");
         nextClick = Environment.TickCount64 + 3000; // only click again if it didn't react
-        return Click(sleep.worldRect());
+        return Menu.Click(sleep.worldRect());
     }
-
-    // A click in the middle of a rectangle.
-    static test.auto.Action Click(Rect rect) =>
-        test.auto.Action.Click(0, new PointData(rect.x + rect.w / 2, rect.y + rect.h / 2));
 
     // Only tells her what is on the screen
     // money = what she can spend, lines = everything on the sheet, optional = what she can choose.

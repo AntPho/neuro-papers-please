@@ -84,13 +84,16 @@ static class Auto
         "- After a discrepancy the traveller is questioned. They may hand over a missing paper or explain it, and " +
         "new options may appear, such as searching, fingerprinting or detaining.\n";
 
+    // Lets Story.cs remember the last visitor, if they were worth it. Special people only count when they
+    // said at least 5 things.
+    static void FinishVisitor() =>
+        Story.Finish(said, remarkable || special && said.Count(s => s.StartsWith("Them: ")) >= 5);
+
     // Forgets everything about the last traveller. Called by NewTravelerPatch (in Plugin.cs) when the
     // game brings in a new one.
     internal static void NewTraveller()
     {
-        // First let Story.cs decide if the last visitor should be remembered. Special people only count when
-        // they said at least 5 things.
-        Story.Finish(said, remarkable || special && said.Count(s => s.StartsWith("Them: ")) >= 5);
+        FinishVisitor();
         kept.Clear();
         keepUntil = 0;
         returning = stamped = remarkable = special = poisonUsed = false;
@@ -117,10 +120,6 @@ static class Auto
         env = null;  // made for the old one, so make a new one when needed
     }
 
-    // Only for the SPEED line in the log: how often we ran, and when to write the next line.
-    static int updates, lastFrame;
-    static long nextStat;
-
     // TESTING ONLY, a setting in NeuroPapers.cfg. Off = normal speed.
     // Brings the old speed bug back on purpose: every frame counts as 1/20 s, so the whole game
     // runs 3x too fast at 60 FPS, and the mouse with it.
@@ -135,7 +134,7 @@ static class Auto
     static double pendingSteps;  // part of a step that is left over for the next frame
     static int inputFrame;  // the frame number we tell the fake mouse
 
-    // Diagnostic: what the booth and the border outside are doing
+    // For the log when something is stuck: what the booth and the border outside are doing
     static string States(Game game)
     {
         try
@@ -144,7 +143,7 @@ static class Auto
             if (!Menu.InDay(game) || env == null || !env.hasBooth()) return "";
             var (booth, border) = (env.get_booth(), env.get_border());
             return $"booth={booth.stater.curState?.name} border={border.stater.curState?.name} attack={border.autoIsAttackUnderway()} " +
-                $"waiting={env.isBoothWaitingOnSomething()} asking={asking} calling={calling} pending={pending}";
+                $"waiting={env.isBoothWaitingOnSomething()}";
         }
         catch (Exception e) { return e.Message; }
     }
@@ -215,20 +214,9 @@ static class Auto
         if (!playing) return;  // the real mouse does everything
         // The test shortcuts turn on debug output, which the auto-player can only write with a route
         if (skipped || skippedTo) Trace.enabled = false;
-        updates++;
-        // Attacks are over in seconds, so those always run at normal speed
-        // Tell the game how much time has passed in this frame (0 or real time = normal speed).
+        // Tell the game how much time has passed in this frame. Attacks are over in seconds, so those
+        // always run at normal speed.
         if (FastTest) app.Clock.fixedFrameDelta = alarm ? Time.unscaledDeltaTime : 1.0 / 20;
-        // Once per second, write a line in the log about what is going on.
-        if (Environment.TickCount64 >= nextStat)
-        {
-            nextStat = Environment.TickCount64 + 1000;
-            var status = hand == null ? "-" : hand.status().join(" | ");
-            Plugin.Logger.LogInfo($"SPEED updates={updates} frames={Time.frameCount - lastFrame} " +
-                $"fixedDelta={app.Clock.fixedFrameDelta} auto={hand != null} status={status} {States(game)}");
-            updates = 0;
-            lastFrame = Time.frameCount;
-        }
         // If anything goes wrong below, "catch" writes it in the log, so the game doesn't crash.
         try
         {
@@ -245,7 +233,7 @@ static class Auto
                 if (hand != null || inspector != null || reader != null || shooter != null || asking || calling || pending)
                 {
                     Plugin.Logger.LogInfo("DAY ended");
-                    Story.Finish(said, remarkable || special && said.Count(s => s.StartsWith("Them: ")) >= 5);
+                    FinishVisitor();
                     said.Clear();
                     if (pending) Neuro.Cancel();
                     End();
@@ -300,7 +288,8 @@ static class Auto
 
             // 6. Finished, or stuck for too long? Then look at the booth again.
             var timedOut = Environment.TickCount64 > handDeadline;
-            if (timedOut) Plugin.Logger.LogWarning("AUTO steps took too long, asking again");
+            if (timedOut) Plugin.Logger.LogWarning(
+                $"AUTO steps took too long, asking again. Busy with: {hand.status().join(" | ")} {States(game)}");
             if (timedOut || hand.isDone() && !input.get_running())
             {
                 hand = null;
