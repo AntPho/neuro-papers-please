@@ -6,9 +6,9 @@ The AI reads the papers as text and picks what to do. The mod then does it on sc
 
 > **Work in progress.** Tested mostly on the first days of the story.
 
-## Preview: custom characters
+## Custom characters
 
-A second mod, still in progress, adds new people to the queue. They come on a random day with a random passport, and sometimes something is wrong with their papers. **It is not in the download yet.**
+An optional second mod adds Neuro, Evil, Camila and Crelly to the queue. They come on a random day with a random passport, and often something is wrong with their papers. See [how to install it](#custom-characters-optional).
 
 | Neuro and Crelly | Evil and Camila |
 |---|---|
@@ -33,6 +33,21 @@ The mod loads your latest save and starts working, up to the end of the story. I
 - To find the game folder: right-click the game in Steam > Manage > Browse local files.
 - To uninstall, remove `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `changelog.txt`, `NeuroPapers-LICENSE.txt`, `dotnet` and `BepInEx` from the game folder.
 
+## Custom characters (optional)
+
+1. Install the main mod first, with the steps above. It includes BepInEx, which the characters need too.
+2. Close the game.
+3. Download `NeuroCharacters-<version>.zip` from [Releases](https://github.com/AntPho/neuro-papers-please/releases) and extract it into the same game folder. The files end up in `BepInEx\plugins\NeuroCharacters`.
+4. Start the game. They also come when you play yourself.
+
+Each of them can come from day 3 to 30, with a 10% chance per day, and only once per story. So it can take a while before you see one.
+
+Every character has a folder in `BepInEx\plugins\NeuroCharacters\characters`. Restart the game after changing something.
+
+- **Change when they come:** edit the first lines of `character.txt`. For example, `days 5` and `chance 100` means always on day 5.
+- **Remove one character:** delete their folder. The turtle never comes, it is only used as a wrong photo.
+- **Remove all of them:** delete the `NeuroCharacters` folder. Your saves keep working.
+
 ## Settings
 
 The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Restart the game after changing it.
@@ -55,6 +70,7 @@ Look in `BepInEx\LogOutput.log` first. Lines from the mod contain `Neuro Papers`
 |---|---|
 | The mod does nothing, or `no server` | There is no Neuro server, so you have control. Start the server first, then restart the game. If it was running, press F8. |
 | `no answer after 20 s` | The server is paused, or its AI has reached a limit. Free OpenRouter models have a daily limit, and five days in the game take about 80 requests. |
+| The characters never come | Look for `Neuro Characters` lines in the log. If there are none, check that `BepInEx\plugins\NeuroCharacters\NeuroCharacters.dll` is in the game folder. |
 | No `Neuro Papers` lines | Check that `BepInEx\plugins\NeuroPapers.dll` is in the game folder. |
 
 ---
@@ -114,4 +130,4 @@ The AI should only get what a player could see. The hints in the settings are th
 
 [MIT](LICENSE). The zip also contains [BepInEx](https://github.com/BepInEx/BepInEx), which has its own license (LGPL-2.1).
 
-This is a fan project, not made by the makers of Papers, Please or Neuro-sama. The characters in the previews and their artwork belong to their creators and are not covered by the MIT license. Neuro-sama's design and art are by @annytf.
+This is a fan project, not made by the makers of Papers, Please or Neuro-sama. The custom characters and their artwork belong to their creators and are not covered by the MIT license. Neuro-sama's design and art are by @annytf.
