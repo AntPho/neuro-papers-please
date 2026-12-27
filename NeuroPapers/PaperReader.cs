@@ -7,11 +7,11 @@ using test.auto;
 // search over to check the traveller's back.
 class PaperReader
 {
-    const int Look = 1500; // time for each page, so viewers can see it too
+    readonly int look; // time for each page, so viewers can see it too
 
     readonly AutoEnv env;
     readonly AutoInput input;
-    readonly long deadline = Environment.TickCount64 + Auto.Ms(20_000);  // give up after 20 seconds
+    readonly long deadline = Environment.TickCount64 + Auto.Ms(30_000);  // give up after 30 seconds
     readonly HashSet<int> seen = new();  // pages we have already looked at
     int page = -1;  // the page we are on, -1 = not started
     long lookUntil;  // stay on this page until then
@@ -20,7 +20,8 @@ class PaperReader
     public string Id { get; }
 
     // "Constructor": runs when Auto.cs writes new PaperReader(...).
-    public PaperReader(AutoEnv env, AutoInput input, string id) => (this.env, this.input, Id) = (env, input, id);
+    public PaperReader(AutoEnv env, AutoInput input, string id, int look = 1500) =>
+        (this.env, this.input, Id, this.look) = (env, input, id, look);
 
     // Whether there is another page to look at
     public static bool HasMore(AutoEnv env, play.day.booth.Paper paper) => !string.IsNullOrEmpty(NextLink(env, paper));
@@ -49,7 +50,7 @@ class PaperReader
             if (page >= 0) Plugin.Logger.LogInfo($"READ {Id}: turned to page {paper.pageIndex}");
             page = paper.pageIndex;
             if (!seen.Add(page)) return true; // back where we started
-            if (seen.Count > 1) lookUntil = now + Auto.Ms(Look);
+            if (seen.Count > 1) lookUntil = now + Auto.Ms(look);
             return false;
         }
         // Turn to the next page, by clicking or dragging like a player would.
@@ -58,7 +59,7 @@ class PaperReader
         var drag = env.getNextFollowLinkDrag(Id, link);
         if (drag == null) return false;
         input.run(drag.toInputAction(0, null!));
-        if (drag.get_hasMovement()) lookUntil = now + Auto.Ms(Look); // it was put on the desk: look at this side first
+        if (drag.get_hasMovement()) lookUntil = now + Auto.Ms(look); // it was put on the desk: look at this side first
         return false;
     }
 }

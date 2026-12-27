@@ -42,6 +42,8 @@ static class Auto
     static AutoTraveler? hand;   // set while handling a traveller's papers
     // The auto-player's view of the game: it finds buttons, papers, the booth...
     static AutoEnv? env;
+    static bool briefing;         // new day: show the bulletin before calling anyone
+    static long briefUntil;       // stop waiting for the bulletin at this time
     static bool calling, clicked; // waiting to call the next traveller; megaphone clicked
 
     // Set while two facts are being compared in inspect mode.
@@ -159,12 +161,58 @@ static class Auto
         Plugin.Logger.LogInfo($"SAID {(left ? "left" : "right")}: {text}");
     }
 
+    // Who plays. wanted = Neuro should play (the setting, or the switch key), playing = she does now.
+    // Without a Neuro server nobody would decide anything, so then the player keeps control.
+    static bool wanted = Settings.StartPlaying, playing;
+    static bool newDay;  // a day has started that we haven't prepared for yet
+
+    // Looks at the switch key, and gives control to Neuro or to the player when that has to change.
+    static void Switch(Game game)
+    {
+        if (UnityEngine.Input.GetKeyDown(Settings.SwitchKey))
+        {
+            wanted = !wanted;
+            if (wanted && !Neuro.Connected)
+                Plugin.Logger.LogWarning("CONTROL no Neuro server. Start it, then restart the game");
+        }
+        var play = wanted && Neuro.Connected;
+        if (play == playing) return;
+        playing = play;
+        Plugin.Logger.LogInfo($"CONTROL {(play ? "Neuro" : "the player")} plays now ({Settings.SwitchKey} to switch)");
+
+        // Forget what we were doing, and take back the question if there is one.
+        if (!play) Neuro.Cancel();
+        End();
+        Decisions.Clear();
+        input = menuInput = null;
+        Night.Reset();  // in the evening: ask again
+        if (!play)
+        {
+            if (FastTest) app.Clock.fixedFrameDelta = 0;  // 0 = normal speed
+        }
+        else if (!Menu.InDay(game)) Menu.Launch();
+        // In the middle of a day. CallNext() calls the next traveller, or asks about the one who is here.
+        else if (!newDay)
+        {
+            env = null;
+            StartCalling();
+        }
+    }
+
     // THE MAIN LOOP: runs every frame, just before the game's own update.
     // "ref current" is the mouse input the game is about to use. When we change it, the game sees our
     // fake mouse. When we don't, the real mouse keeps working.
     internal static void Tick(Game game, ref app.ent.Input current)
     {
         UseBootstrap(game.bootstrap);
+        // If anything goes wrong here, the player keeps control.
+        try
+        {
+            newDay = Menu.DayStarted(game) || newDay && Menu.InDay(game);  // also while the player plays
+            Switch(game);
+        }
+        catch (Exception e) { Plugin.Logger.LogError($"Switch: {e}"); }
+        if (!playing) return;  // the real mouse does everything
         // The test shortcuts turn on debug output, which the auto-player can only write with a route
         if (skipped || skippedTo) Trace.enabled = false;
         updates++;
@@ -185,7 +233,11 @@ static class Auto
         try
         {
             // 1. Is this the first frame of a new day?
-            if (Menu.DayStarted(game)) NewDay();
+            if (newDay)
+            {
+                newDay = false;
+                NewDay();
+            }
             // 2. Not in the booth: we are in a menu, the newspaper or the evening.
             if (!Menu.InDay(game))
             {
@@ -236,6 +288,7 @@ static class Auto
                 else if (reader != null) Read(ref current);  // turning pages
                 else if (returning) ReturnPapers();  // giving the papers back
                 else if (asking) TryAsk(current);  // time to ask Neuro
+                else if (briefing) Brief(current);  // looking for the bulletin
                 else if (calling) CallNext(ref current);  // clicking the megaphone
                 else if (pending) WatchBooth();  // Neuro is thinking
                 if (hand == null) return;  // still nothing to click
@@ -298,6 +351,15 @@ static class Auto
             skipped = true;
             return;
         }
+        // For testing: NEURO_SKIP_END=1 jumps to that ending
+        if (!skipped && Environment.GetEnvironmentVariable("NEURO_SKIP_END") is { Length: > 0 } end)
+        {
+            var ends = env.getEndIds();
+            Plugin.Logger.LogInfo($"DAY skipping to ending {end}, possible: {ends.join(" ")}");
+            skipped = true;
+            env.skipToEnd(end);
+            return;
+        }
         // For testing: NEURO_SKIP_TRAVELER=RESISTER jumps to that visitor
         if (Environment.GetEnvironmentVariable("NEURO_SKIP_TRAVELER") is { Length: > 0 } visitor && !skippedTo)
         {
@@ -308,6 +370,20 @@ static class Auto
         Story.NewDay(env.getDayId());  // Story.cs forgets what it knew of this day and later ones
         Plugin.Logger.LogInfo($"DAY is number {env.getDayId()}, attack planned: {(skipped ? env.getDay()?.attack?.ToString() : "?")}");
         StartCalling();
+        briefing = true;
+        briefUntil = Environment.TickCount64 + Ms(10_000);
+    }
+
+    // The bulletin tells what is new today. Neuro gets it as text with every question, but a player would
+    // read it before opening the booth, and viewers want to see it too. Time only starts with the first traveller.
+    static void Brief(app.ent.Input current)
+    {
+        var ready = env!.hasBooth() && env.get_booth().autoFindPaper("Bulletin") != null && !env.isBoothWaitingOnSomething();
+        if (!ready && Environment.TickCount64 < briefUntil) return;  // still being delivered
+        if (ready && !StartInput(current)) return;
+        briefing = false;
+        if (ready) reader = new PaperReader(env, input!, "Bulletin", 4000);  // Read() goes on from here
+        else Plugin.Logger.LogWarning("DAY no bulletin found");
     }
 
     // Whether the test shortcuts above were used. Once is enough, or we would skip every day.
@@ -429,6 +505,12 @@ static class Auto
     {
         if (!input!.get_running() && reader!.Step())
         {
+            if (reader.Id == "Bulletin")  // see Brief: now the first traveller can come
+            {
+                Plugin.Logger.LogInfo("DAY bulletin shown");
+                reader = null;
+                return;
+            }
             read.Add(Kind(reader.Id));
             if (!reader.Id.StartsWith("Photo") && !before.Contains(reader.Id)) remarkable = true; // showed her something special
             reader = null;
@@ -748,6 +830,15 @@ static class Auto
             if (!env!.hasBooth()) { calling = false; return; }  // the booth is gone
             var booth = env.get_booth();
 
+            // The player may have left inspect mode open: close it, or nothing else can be clicked
+            if (env.isInspectUiOpen())
+            {
+                if (env.isBoothWaitingOnSomething()) return;  // still opening or closing
+                input.run(test.auto.Action.Click(0, env.getInspectButtonCenter()));
+                StepInput(ref current);
+                return;
+            }
+
             // The game ignores the megaphone unless both of these are true
             var ready = booth.get_readyForNextTraveler() && env.get_border().tutorIsReadyToCallNextTraveler();
             if (!ready)
@@ -873,7 +964,7 @@ static class Auto
         inspector = null;
         reader = null;
         shooter = null;
-        asking = calling = pending = returning = alarm = false;
+        asking = calling = pending = returning = alarm = briefing = false;
     }
 }
 

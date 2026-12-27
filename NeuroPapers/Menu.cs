@@ -6,13 +6,15 @@ using play.screen;  // the different screens
 using play.ui;  // Button
 
 // Gets from the title screen into the booth: story, latest save, continue, walk to work.
-// The title and load screens are only handled once, at launch, so you can still use the menus
-// yourself later. The newspaper and the evening (see Night) are handled every day.
+// The title and load screens are only handled at launch and when Neuro gets control back (see
+// Auto.Switch), so you can still use the menus yourself later. The newspaper and the evening (see Night) are handled every day.
 static class Menu
 {
     // Times in milliseconds: 1000 = one second.
     const int Steady = 150;      // a button must stay in place this long before it is clicked
-    const int ReadNews = 1500;   // time to show the newspaper
+    const int ReadNews = 6000;   // time to show the newspaper
+    const int ReadPage = 2500;   // time to read a page of the ending once its text is complete...
+    const int ReadLetter = 25;   // ...and this much more for every letter
     const int AfterClick = 1500; // click again if the same button is still there after this
 
     // launching: still on the way to the first day. ended: the story is over (already logged).
@@ -35,6 +37,8 @@ static class Menu
         if (screen == null) return null;
         if (screen.TryCast<NightScreen>() is { } night) return Night.Next(night);  // the evening has its own file
 
+        if (screen.TryCast<EndScreen>() is { intro: { } story } && ReadEnding(screen, story, now) is { } turn) return turn;
+
         // Any click skips the title animation
         if (launching && screen.TryCast<TitleScreen>() is { rising: true, skipped: false })
         {
@@ -56,7 +60,7 @@ static class Menu
             return null;
         }
         // Not steady for long enough, or clicked just now.
-        if (now - steadySince < (name == "walk-to-work" ? ReadNews : Steady) || now < retryAt) return null;
+        if (now - steadySince < (name == "walk-to-work" ? Auto.Ms(ReadNews) : Steady) || now < retryAt) return null;
 
         // Clicked 8 times and nothing happens: stop, and say so once.
         if (++tries > 8)
@@ -82,9 +86,48 @@ static class Menu
             my + System.Math.Clamp(my - cy, -view.h * 0.4, view.h * 0.4)), null!);
     }
 
+    static int page = -1;  // the page of the ending we are on
+    static long pageUntil;  // turn it at this time, 0 = the text isn't complete yet
+
+    // After the last page the number goes up once more, and the statistics appear.
+    static bool ReadAll(Intro? story) => story == null || story.pageIndex >= story.pages.length;
+
+    // The ending: pictures with text, which appears letter by letter. Reads every page and clicks "next".
+    static test.auto.Action? ReadEnding(GameScreen screen, Intro story, long now)
+    {
+        var next = story.nexButton;
+        if (ReadAll(story)) return null;
+        // The button is hidden while a page turns.
+        if (next == null || Find(screen, next.id)?.Pointer != next.Pointer) return null;
+        if (story.pageIndex != page)
+        {
+            page = story.pageIndex;
+            pageUntil = 0;
+        }
+        if (!story.textField.isFullyRevealed()) return null;
+        if (pageUntil == 0)
+        {
+            var text = story.textField.get_text().Replace("<br>", " ").Replace("\n", " ").Trim();
+            Log($"ending, page {page + 1}: {text}");
+            if (text != "") Neuro.Tell($"The story ends: {text}");
+            pageUntil = now + Auto.Ms(ReadPage + ReadLetter * text.Length);
+        }
+        if (now < pageUntil) return null;
+        pageUntil = now + AfterClick;  // click again if it didn't react
+        var rect = next.worldRect();
+        return test.auto.Action.Click(0, new app.vis.PointData(rect.x + rect.w / 2, rect.y + rect.h / 2));
+    }
+
     // Writes a line in the log, with the time since the game was started.
     static void Log(string text) =>
         Plugin.Logger.LogInfo($"MENU {text} ({UnityEngine.Time.realtimeSinceStartup:0.0} s after launch)");
+
+    // Neuro gets control in a menu: find the way to the booth from here.
+    public static void Launch()
+    {
+        launching = true;
+        target = "";  // look at the buttons again
+    }
 
     // True once for every new day in the booth
     public static bool DayStarted(Game game)
@@ -95,6 +138,7 @@ static class Menu
         day = screen.Pointer;
         launching = ended = false;
         Night.Reset();
+        page = -1;
         return true;
     }
 
@@ -107,6 +151,7 @@ static class Menu
         if (screen.TryCast<NewsScreen>() != null) return ("walk-to-work", Find(screen, "walk-to-work"));  // the newspaper
         if (screen.TryCast<EndScreen>() != null)
         {
+            if (!ReadAll(screen.Cast<EndScreen>().intro)) return ("", null);  // the ending is still being shown
             if (!ended) Log("the story ended, choose yourself what to do next");
             ended = true;
         }

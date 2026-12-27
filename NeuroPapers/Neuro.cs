@@ -62,12 +62,20 @@ static class Neuro
     // Called once by Plugin.cs when the game starts.
     public static void Start() => connected = Connect();
 
+    // Whether there is a Neuro server on the other side right now.
+    public static bool Connected => connected.IsCompletedSuccessfully && Socket.State == WebSocketState.Open;
+
     // Connects and says hello.
     static async Task Connect()
     {
         // Port 8000 on this computer, unless the environment variable names another address.
         var url = Environment.GetEnvironmentVariable("NEURO_SDK_WS_URL") ?? "ws://localhost:8000";
-        await Socket.ConnectAsync(new Uri(url), CancellationToken.None);
+        try { await Socket.ConnectAsync(new Uri(url), CancellationToken.None); }
+        catch (Exception)
+        {
+            Plugin.Logger.LogWarning($"Neuro: no server at {url}, so you play yourself. Start the server, then restart the game.");
+            throw;  // "connected" has failed now
+        }
         await Send("startup", new { });
         _ = Listen();  // start listening, but don't wait for it ("_ =" means: ignore the result)
     }
@@ -104,6 +112,13 @@ static class Neuro
                     "the daily limit of free AI requests is used up. If you use Randy, " +
                     "restart it: it gets stuck when the game closes in the middle of an action.");
         }
+        catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+    }
+
+    // Tells Neuro something without asking anything, such as the text of the ending.
+    public static async void Tell(string message)
+    {
+        try { await Send("context", new { message, silent = false }); }  // false = she may react to it
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 

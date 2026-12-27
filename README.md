@@ -14,7 +14,9 @@ You need Windows and **Papers, Please** on Steam.
 2. **Start a Neuro server** on port 8000, such as [Gary](https://github.com/Govorunb/gary), [Tony](https://github.com/Pasu4/neuro-api-tony) or Randy.
 3. **Start the game.** The first start takes longer than normal and needs internet, because BepInEx has to prepare the game for mods.
 
-The mod loads your latest save and starts working. If you have no save yet, start a new story yourself.
+**Press F8 to play yourself**, and F8 again to give control back to the AI. This works everywhere, also in the menus.
+
+The mod loads your latest save and starts working, up to the end of the story. If you have no save yet, start a new story yourself.
 
 - **Back up your saves first**, because the mod plays on them: `%APPDATA%\3909\PapersPlease`
 - To find the game folder: right-click the game in Steam > Manage > Browse local files.
@@ -26,8 +28,10 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 
 | Setting | Default | What it does |
 |---|---|---|
-| `GlanceChance` | 1 | How often the AI is told that something looks fine without inspecting it. 0 = never, 1 = always. |
-| `GlanceWrongChance` | 1 | The same for things that look wrong. Lower is harder and fairer. |
+| `StartPlaying` | true | Whether the AI takes control when the game starts. With false, you play until you press the key. |
+| `SwitchKey` | F8 | The key that switches between you and the AI. |
+| `GlanceChance` | 0.1 | How often the AI is told that something looks fine without inspecting it. 0 = never, 1 = always. |
+| `GlanceWrongChance` | 0.1 | The same for things that look wrong. Lower is harder and fairer. |
 | `FastTest` | false | Runs the game about 3x too fast, for testing. |
 
 The mod connects to `ws://localhost:8000`, or to the address in the `NEURO_SDK_WS_URL` environment variable.
@@ -38,7 +42,7 @@ Look in `BepInEx\LogOutput.log` first. Lines from the mod contain `Neuro Papers`
 
 | Problem | What to do |
 |---|---|
-| `Unable to connect` | Start the Neuro server before the game, then restart the game. |
+| The mod does nothing, or `no server` | There is no Neuro server, so you have control. Start the server first, then restart the game. If it was running, press F8. |
 | `no answer after 20 s` | The server is paused, or its AI has reached a limit. Free OpenRouter models have a daily limit, and five days in the game take about 80 requests. |
 | No `Neuro Papers` lines | Check that `BepInEx\plugins\NeuroPapers.dll` is in the game folder. |
 
@@ -73,6 +77,7 @@ $env:NEURO_STORY_FILE = "C:\temp\test-story.json"
 | `NEURO_TEST_DAY` | Loads the save of this day instead of the latest one |
 | `NEURO_SKIP_DAY` | Jumps to this day right after loading |
 | `NEURO_SKIP_TRAVELER` | Jumps to a visitor by the game's own name, such as `RESISTER` |
+| `NEURO_SKIP_END` | Jumps to an ending. The log lists the possible names. |
 | `NEURO_STORY_FILE` | Where the memory of special visitors is kept |
 
 ## The code
