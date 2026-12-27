@@ -40,11 +40,11 @@ The mod loads your latest save and starts working, up to the end of the story. I
 3. Download `NeuroCharacters-<version>.zip` from [Releases](https://github.com/AntPho/neuro-papers-please/releases) and extract it into the same game folder. The files end up in `BepInEx\plugins\NeuroCharacters`.
 4. Start the game. They also come when you play yourself.
 
-Each of them can come from day 3 to 30, with a 10% chance per day, and only once per story. So it can take a while before you see one.
+Each of them can come from day 3 to 30, with a 20% chance per day. They can come back on other days, but never twice on the same day.
 
 Every character has a folder in `BepInEx\plugins\NeuroCharacters\characters`. Restart the game after changing something.
 
-- **Change when they come:** edit the first lines of `character.txt`. For example, `days 5` and `chance 100` means always on day 5.
+- **Change when they come:** edit the first lines of `character.txt`. For example, `days 5` and `chance 100` means always on day 5. With `once yes` they only visit once per story.
 - **Remove one character:** delete their folder. The turtle never comes, it is only used as a wrong photo.
 - **Remove all of them:** delete the `NeuroCharacters` folder. Your saves keep working.
 
