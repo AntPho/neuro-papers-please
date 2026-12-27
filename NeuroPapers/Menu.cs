@@ -112,7 +112,9 @@ static class Menu
         {
             var text = story.textField.get_text().Replace("<br>", " ").Replace("\n", " ").Trim();
             Log($"the story {what}, page {page + 1}: {text}");
-            if (text != "") Neuro.Tell($"The story {what}: {text}", silent: what == "begins");
+            // Only the first page says that this is the story
+            if (text != "") Neuro.Tell(page == 0 ? $"The story {what}: {text}" : text, silent: what == "begins");
+            if (what == "ends" && page == 0) Auto.StoryEnded(text);
             pageUntil = now + Auto.Ms(ReadPage + ReadLetter * text.Length);
         }
         if (now < pageUntil) return null;

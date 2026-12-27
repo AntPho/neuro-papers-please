@@ -47,7 +47,7 @@ static class Neuro
     {
         ["approve"] = "Stamp APPROVED, hand the papers back and let the traveller in. First write down what you compared, " +
             "with the values: dates, sex, names, numbers and today's rules. Then say if anything is wrong.",
-        ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away. First write down what is wrong.",
+        ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away. You can write down why.",
         ["inspect"] = "Highlight something that looks wrong in inspect mode. Then you choose what to compare it with. " +
             "If the two contradict each other, the traveller is questioned.",
         ["compare_with"] = "Highlight the second thing, to compare it with the first.",
@@ -69,8 +69,6 @@ static class Neuro
     public const string Open = "open_";
     static string Describe(string name) => name.StartsWith(Open)
         ? $"Put the {name[Open.Length..].Replace('_', ' ')} on your desk and read it." : Descriptions[name];
-    static volatile bool found;  // she has found a discrepancy with this person, or can't look for one
-    static volatile bool warned;  // she has been told that she hasn't
     static volatile string[] allowed = System.Array.Empty<string>();         // actions in the current force
     static volatile Dictionary<string, int> bills = new();            // what "end_day" accepts, with the costs
     static volatile int money;  // what she can spend in the evening
@@ -107,12 +105,10 @@ static class Neuro
     //   actions     = the names of what she may pick
     //   news        = only what she doesn't know yet. If this is given, she may act freely first: she hears the news,
     //                 is poked now and then, and only gets the question that she has to answer if she does nothing.
-    //   discrepancy = whether she has found something wrong herself. If not, she has to choose "deny" twice.
     //   toPay, credits, toChoose = only for the evening, and for actions with something to pick, such as "inspect"
     public static async void Ask(string state, string query, List<string> actions,
         Dictionary<string, int>? toPay = null, int credits = 0,
-        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null,
-        bool discrepancy = true)
+        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null)
     {
         try
         {
@@ -123,8 +119,6 @@ static class Neuro
             choices = toChoose ?? new();
             allowed = actions.ToArray();
             hurry = news == null;
-            found = discrepancy;
-            warned = false;
             var ask = ++asks;  // the number of this question
             refused = 0;
             forced = (state, query);
@@ -273,13 +267,13 @@ static class Neuro
                         required = new[] { "compared", "result" }
                     }
                 },
+                // deny: a reason if she wants, so nothing is "required"
                 "deny" => new {
                     name,
                     description = Describe(name),
                     schema = new {
                         type = "object",
-                        properties = new { reason = new { type = "string" } },
-                        required = new[] { "reason" }
+                        properties = new { reason = new { type = "string" } }
                     }
                 },
                 // end_day: a list with any number of bills
@@ -380,7 +374,7 @@ static class Neuro
                 adjusted = null;
                 // Actions with something to fill in: check that too. "ref" lets the function change our command.
                 if (waiting && error == null && name == "approve") error = ParseApprove(data);
-                if (waiting && error == null && name == "deny") error = ParseDeny(data);
+                if (waiting && error == null && name == "deny") LogReason(data);
                 if (waiting && error == null && name == "end_day") error = ParsePay(data, ref command);
                 if (waiting && error == null && choices.TryGetValue(name ?? "", out var settings))
                     error = ParseChoice(data, settings, ref command);
@@ -432,20 +426,11 @@ static class Neuro
         catch (Exception) { return null; }
     }
 
-    // Denying is always possible, like for a player. But if she hasn't found anything wrong, she has to choose it twice.
-    // That says nothing about whether there is something wrong. Returns an error message, or null if it is fine.
-    static string? ParseDeny(JsonElement data)
+    // Denying is always possible, like for a player. The reason is only for the log.
+    static void LogReason(JsonElement data)
     {
-        try
-        {
-            using var args = JsonDocument.Parse(data.GetProperty("data").GetString() ?? "");
-            Plugin.Logger.LogInfo($"DENY {args.RootElement}");
-        }
+        try { Plugin.Logger.LogInfo($"DENY {data.GetProperty("data").GetString()}"); }
         catch (Exception) { }  // no reason given
-        if (found || warned) return null;
-        warned = true;
-        return "You haven't found a discrepancy with this person. The ministry fines you for denying people whose papers are in order. " +
-            "If something looks wrong, inspect it first. Or choose deny again if you are sure.";
     }
 
     // Reads what was picked for "give" or "shoot". Returns an error message, or null if it is fine.

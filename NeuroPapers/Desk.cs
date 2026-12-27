@@ -147,6 +147,13 @@ static class Desk
         }
     }
 
+    // Today's date, as on the clock.
+    public static string Date(AutoEnv env) => env.get_booth().boothEnv().getFactValueText("Bulletin/NowDate", "");
+
+    // Only the rules, without the names for inspect mode.
+    public static HashSet<string> Rules(AutoEnv env) => Describe(env, new()).Split("\n## Booth")[0].Split('\n')
+        .Where(l => l.StartsWith("- [Rules/")).Select(l => l[(l.IndexOf(']') + 1)..].Trim()).ToHashSet();
+
     // 0 for "Citation", 2 for "Citation_2", and -1 for other papers.
     static int CitationNumber(string id) => !id.StartsWith("Citation") ? -1
         : int.TryParse(id[(id.LastIndexOf('_') + 1)..], out var number) ? number : 0;

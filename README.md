@@ -4,7 +4,7 @@ A mod that lets [Neuro-sama](https://github.com/VedalAI/neuro-sdk) (or another A
 
 The AI reads the papers as text and picks what to do. The mod then does it on screen with a fake mouse, like a real player: inspecting, stamping, calling the next person and paying the bills in the evening.
 
-The AI opens every document itself. It can choose several at once, and they stay on the desk until the person leaves. The rulebook lies there all day. If it does nothing for a while, it has to choose something. It can approve or deny whenever it wants, but if it denies someone without having found a discrepancy, the mod warns it once about the fine and it has to choose again. The mod never tells it whether a person is allowed in.
+The AI opens every document itself. It can choose several at once, and they stay on the desk until the person leaves. The rulebook lies there all day. If it does nothing for a while, it has to choose something. It can approve or deny whenever it wants, and it doesn't have to give a reason for a denial. The mod never tells it whether a person is allowed in.
 
 > **Work in progress.** Tested mostly on the first days of the story.
 

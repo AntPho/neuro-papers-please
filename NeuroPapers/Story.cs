@@ -9,7 +9,8 @@ using System.Text.Json;
 static class Story
 {
     // One memory: on which day, and what happened.
-    record Memory(int Day, string Text);
+    // Lasting = also remember it when the day is played again.
+    record Memory(int Day, string Text, bool Lasting = false);
 
     // How many memories Neuro gets to see, and how many letters of each.
     const int Shown = 10, MaxLength = 700;
@@ -27,7 +28,7 @@ static class Story
     {
         // Forget today and later, and start with empty notes.
         day = id;
-        memories.RemoveAll(m => m.Day >= day);
+        memories.RemoveAll(m => m.Day >= day && !m.Lasting);
         notes.Clear();
         done.Clear();
         Save();
@@ -40,6 +41,16 @@ static class Story
         // Turn line breaks and double spaces into single spaces.
         line = string.Join(" ", line.Split(new[] { '\n', '\r', ' ' }, StringSplitOptions.RemoveEmptyEntries));
         if (!lines.Contains(line)) lines.Add(line);
+    }
+
+    // What she learned from an ending, or null. It stays when the day is played again.
+    public static string? Lesson => memories.FirstOrDefault(m => m.Lasting)?.Text;
+    public static void Learn(string text)
+    {
+        memories.RemoveAll(m => m.Lasting);  // one is enough
+        memories.Add(new Memory(day, text, true));
+        Plugin.Logger.LogInfo($"STORY learned: {text}");
+        Save();
     }
 
     // Remembers what Neuro did with this visitor, such as "approve" or "gave ...".
@@ -66,9 +77,9 @@ static class Story
     }
 
     // The memories as text for Neuro, or nothing if there are none.
-    public static string Text() => memories.Count == 0 ? "" :
+    public static string Text() => memories.All(m => m.Lasting) ? "" :
         "## What you remember of earlier visitors\n" +
-        string.Concat(memories.TakeLast(Shown).Select(m => $"- Day {m.Day}: {m.Text}\n"));
+        string.Concat(memories.Where(m => !m.Lasting).TakeLast(Shown).Select(m => $"- Day {m.Day}: {m.Text}\n"));
 
     // Reads the memories from the file.
     static List<Memory> Load()
