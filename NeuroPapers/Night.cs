@@ -79,6 +79,7 @@ static class Night
         var sleep = Menu.Find(sheet, "sleep");
         if (sleep == null) return null;
         Plugin.Logger.LogInfo($"NIGHT sleep, {budget.get_total()} credits left");
+        Story.Evening($"paid for {(pay.Length == 0 ? "nothing" : string.Join(", ", pay))} in the evening, {budget.get_total()} credits left");
         nextClick = Environment.TickCount64 + 3000; // only click again if it didn't react
         return Menu.Click(sleep.worldRect());
     }

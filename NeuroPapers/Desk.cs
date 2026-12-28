@@ -95,14 +95,14 @@ static class Desk
         }
 
         // Whether to print this page in every question. She got every page once, when it was opened, so the
-        // bulletin and rulebook aren't repeated. Only what is needed for this traveller is.
+        // whole bulletin and rulebook aren't repeated. Only what is needed for this traveller is.
         bool Repeat(string id, string page) => id switch
         {
             "Bulletin" => page == "criminals",
             // Its rules are at the top of the text already
             "Rules" => Settings.RepeatRules && nations.Any(n => PageOf(n) == page),
-            // She hears about a citation when it is printed
-            _ => CitationNumber(id) == -1 || Settings.RepeatRules && CitationNumber(id) == citation  // only the newest citation
+            // She hears about a citation when it is printed, unless she hears nothing but the questions
+            _ => CitationNumber(id) == -1 || (Settings.Hints || !Settings.FreeActions) && CitationNumber(id) == citation  // only the newest citation
         };
 
         // The rulebook page of a country, e.g. region-ar for Arstotzka
@@ -132,7 +132,8 @@ static class Desk
                 if (!Auto.IsShown(paper, p, PageText(lines))) { closed = true; continue; }
                 opened = true;
                 var about = id.StartsWith("Citation") ? " (your mistake with an EARLIER traveller, not this one)" : "";
-                var print = Repeat(id, paper.def.pages.__get(p).TryCast<data.Page>()!.id);
+                // Words on her own things, such as a flyer, she has read when she got it
+                var print = Repeat(id, PageName(paper, p)) && (Auto.IsTheirs(paper) || lines.Any(l => l.Path != null));
                 if (print) text.AppendLine($"## {Title(paper, p)}{about}");
                 if (opensWithCountry) AddLine(Country, CountryOf(paper));
                 foreach (var (name, value) in lines)
@@ -203,7 +204,7 @@ static class Desk
             else if (mark.type.TryCast<data.MarkType_IMAGE>() != null)
             {
                 if (fact == null) continue; // decoration
-                value = "(picture)";
+                value = Print.Text(paper.def.id, fact) ?? "(picture)";
             }
             if (string.IsNullOrWhiteSpace(value)) continue;
 
@@ -213,6 +214,8 @@ static class Desk
             if (value == "(picture)" && (path == null || !boothEnv.autoCanInspectFactPath(path))) continue;
             if (!lines.Contains((path, value))) lines.Add((path, value));
         }
+        // The words that are drawn into the page itself
+        if (Print.Text(paper.def.id, page.id) is { } print) lines.Add((Print.IsFact(paper.def.id) ? id : null, print));
         return lines;
     }
 
@@ -230,7 +233,7 @@ static class Desk
 
     // The pages of the rulebook with real rules on them: no pictures, and no table of contents.
     public static List<(int Page, string Text)> RulePages(AutoEnv env, play.day.booth.Paper rules) => Pages(env, rules).Where(p =>
-        Lines(env.get_booth().boothEnv(), rules, p.Page).Any(l => l.Path != null && l.Value != "(picture)")).ToList();
+        Printed(rules, p.Page) != null || Lines(env.get_booth().boothEnv(), rules, p.Page).Any(l => l.Path != null && l.Value != "(picture)")).ToList();
 
     // What Neuro is told when a page appears on the desk.
     public static string Read(AutoEnv env, play.day.booth.Paper paper, int page)
@@ -241,10 +244,16 @@ static class Desk
             .Select(l => $"- {(l.Path == null ? "" : $"[{l.Path}] ")}{OneLine(Looks.Picture(boothEnv, l.Path, l.Value) ?? l.Value)}"));
     }
 
+    // The game's name for a page, such as "basic". Empty or "none" if there is only one.
+    static string PageName(play.day.booth.Paper paper, int page) => paper.def.pages.__get(page).TryCast<data.Page>()!.id;
+
+    // The words that are drawn into this page, or null.
+    public static string? Printed(play.day.booth.Paper paper, int page) => Print.Text(paper.def.id, PageName(paper, page));
+
     // For example "Rules (page basic)".
     static string Title(play.day.booth.Paper paper, int page)
     {
-        var name = paper.def.pages.__get(page).TryCast<data.Page>()!.id;
+        var name = PageName(paper, page);
         return paper.idWithIndex + (string.IsNullOrEmpty(name) || name == "none" ? "" : $" (page {name})");
     }
 
@@ -295,7 +304,7 @@ static class Desk
         bool Pointless(string a, string b)
         {
             // The country only says something about rules for a country, and about the country on another paper
-            if (a == Country && !IsCountryRule(b) && !b.EndsWith("/Nation")) return true;
+            if (a == Country && !IsCountryRule(b) && !b.EndsWith("/Nation") && b != "SecondPassport") return true;
             var isDate = a is "Booth/Clock" or "Bulletin/NowDate" or "Rules/RuleNeedCurrentDocs";
             if (isDate && b.EndsWith("/Duration")) return true;
             // What they said first, and how they corrected it after a question
@@ -306,7 +315,8 @@ static class Desk
             // "Workers must have a work pass" says nothing about a tourist
             if (a == "Booth/Counter" && !AppliesTo(b)) return true;
             if (a == "DiplomaticAuth/AccessNations" && b == "Rules/RuleNeedDiplomaticAuth") return true; // the list of countries is the better check
-            if (!a.Contains('/') && b != "Rules/SealRequired") return true; // a whole paper: only for a missing seal
+            // A whole paper: only for a missing seal, and for the few that say something as a whole
+            if (!a.Contains('/') && b != "Rules/SealRequired" && (!Print.IsFact(a) || b == "Booth/Counter")) return true;
             if (a.StartsWith("Photo/") && b.StartsWith("Photo/")) return true; // two sides of the same person
             if (a.StartsWith("Ezic")) return true; // a secret note, not a document
             // Every picture is compared with the person, so not with each other too

@@ -2,23 +2,33 @@
 //
 
 using app.ent;  // Ent: anything the game draws on the screen
+using play.save;  // SaveNode: one save in the list
 using play.screen;  // the different screens
 using play.ui;  // Button
 
 // Gets from the title screen into the booth: story, latest save, continue, walk to work.
-// The title and load screens are only handled at launch and when Neuro gets control back (see
-// Auto.Switch), so you can still use the menus yourself later. The newspaper and the evening (see Night) are handled every day.
+// The title and load screens are only handled at launch, when Neuro gets control back (see Auto.Switch) and when she has lost,
+// so you can still use the menus yourself later. The newspaper and the evening (see Night) are handled every day.
 static class Menu
 {
     // Times in milliseconds: 1000 = one second.
     const int Steady = 150;      // a button must stay in place this long before it is clicked
-    const int ReadNews = 6000;   // time to show the newspaper
+    const int ReadNews = 6000;   // time to show the newspaper, and the statistics after an ending
     const int ReadPage = 2500;   // time to read a page of the ending once its text is complete...
     const int ReadLetter = 25;   // ...and this much more for every letter
     const int AfterClick = 1500; // click again if the same button is still there after this
 
-    // launching: still on the way to the first day. ended: the story is over (already logged).
+    // These endings are no defeat, but the end of the story. (help-few-ezic is one, but the last day can't change it.)
+    static readonly string[] Finished = { "escape", "flee", "help-ezic-hold-fire", "ignore-ezic", "help-few-ezic" };
+    // These come at the start of a day, for something she did before it. Playing only that day again would end the same way.
+    static readonly string[] Earlier = { "arrested-boss-buddy", "caught-with-ezic-money", "stuff-on-walls" };
+
+    // launching: on the way to a day. ended: the story is over, and that has been handled.
     static bool launching = true, ended;
+    public static int Today { get; private set; }  // the number of the day we are in
+    static string? saveId;  // the save that this day started from
+    static int back = -1;  // she has lost: how many days to go back from there. -1 = she hasn't
+    static (int Day, int Times) lost;  // the last day that ended the story, and how often in a row
     static string target = "";  // the button we want to click
     static double x, y;  // where it was the last time we looked
     static long steadySince, nextLook, retryAt;
@@ -62,7 +72,7 @@ static class Menu
             return null;
         }
         // Not steady for long enough, or clicked just now.
-        if (now - steadySince < (name == "walk-to-work" ? Auto.Ms(ReadNews) : Steady) || now < retryAt) return null;
+        if (now - steadySince < (name is "walk-to-work" or "main-menu" ? Auto.Ms(ReadNews) : Steady) || now < retryAt) return null;
 
         // Clicked 8 times and nothing happens: stop, and say so once.
         if (++tries > 8)
@@ -80,7 +90,7 @@ static class Menu
         }
         if (screen.TryCast<LoadScreen>() == null) { tries--; retryAt = 0; return null; } // still sliding in
 
-        // An old save list can be wide: drag the latest one towards the middle
+        // An old save list can be wide: drag the right one towards the middle
         var (mx, my) = (view.x + view.w / 2, view.y + view.h / 2);
         Log($"scroll to {name}");
         return test.auto.Action.Drag(0, new app.vis.PointData(mx, my), new app.vis.PointData(
@@ -89,6 +99,7 @@ static class Menu
     }
 
     static int page = -1;  // the page of the ending we are on
+    static string ending = "";  // the text of all pages so far
     static long pageUntil;  // turn it at this time, 0 = the text isn't complete yet
 
     // After the last page the number goes up once more, and the statistics appear.
@@ -114,7 +125,7 @@ static class Menu
             Log($"the story {what}, page {page + 1}: {text}");
             // Only the first page says that this is the story
             if (text != "") Neuro.Tell(page == 0 ? $"The story {what}: {text}" : text, silent: what == "begins");
-            if (what == "ends" && page == 0) Auto.StoryEnded(text);
+            ending = page == 0 ? text : $"{ending} {text}";
             pageUntil = now + Auto.Ms(ReadPage + ReadLetter * text.Length);
         }
         if (now < pageUntil) return null;
@@ -137,6 +148,22 @@ static class Menu
         target = "";  // look at the buttons again
     }
 
+    // She has lost, so go back and play again. Returns the day where she starts.
+    // end = the game's name for the ending, or empty if a bomb destroyed the booth.
+    public static int PlayAgain(string end)
+    {
+        back = 0;
+        if (end != "")
+        {
+            // Some days can't be won any more, for example without money. So go back one day further every time that the
+            // story ends on the same day again.
+            lost = (Today, lost.Day == Today ? lost.Times + 1 : 1);
+            back = System.Math.Clamp(lost.Times - 1 + (Earlier.Contains(end) ? 1 : 0), 0, System.Math.Max(0, Today - 1));
+        }
+        Launch();
+        return Today - back;
+    }
+
     // True once for every new day in the booth
     public static bool DayStarted(Game game)
     {
@@ -145,8 +172,13 @@ static class Menu
         if (screen == null || screen.Pointer == day) return false;
         day = screen.Pointer;
         launching = ended = false;
+        back = -1;
+        (Today, saveId) = (screen.day.id, screen.day.get_storyState()?.saveId);
+        if (Today > lost.Day) lost = default;  // she got past it
+        Log($"day {Today}, save {saveId}");
         Night.Reset();
         page = -1;
+        target = "";  // the next newspaper has the same button again: don't add up the clicks of all days
         return true;
     }
 
@@ -157,11 +189,17 @@ static class Menu
     static (string, Button?) Choose(GameScreen screen)
     {
         if (screen.TryCast<NewsScreen>() != null) return ("walk-to-work", Find(screen, "walk-to-work"));  // the newspaper
-        if (screen.TryCast<EndScreen>() != null)
+        if (screen.TryCast<EndScreen>() is { } end)
         {
-            if (!ReadAll(screen.Cast<EndScreen>().intro)) return ("", null);  // the ending is still being shown
-            if (!ended) Log("the story ended, choose yourself what to do next");
-            ended = true;
+            if (!ReadAll(end.intro)) return ("", null);  // the ending is still being shown
+            var finished = Finished.Contains(end.endId);
+            if (!ended)
+            {
+                ended = true;
+                if (finished) Log("the story ended, choose yourself what to do next");
+                else Auto.Lost(ending, end.endId);
+            }
+            return finished || !launching ? ("", null) : ("main-menu", Find(end, end.mainMenuButton?.id ?? ""));
         }
         if (!launching) return ("", null);  // later the menus are for the player
         if (screen.TryCast<TitleScreen>() != null) return ("story", Find(screen, "story"));
@@ -173,22 +211,21 @@ static class Menu
         if (go != null) return ("continue", go);
         if (Find(load, "cancel") != null) return ("", null); // some other question is open
 
-        // For testing: NEURO_TEST_DAY=9 loads the save of day 9 instead of the latest one
-        var testDay = Environment.GetEnvironmentVariable("NEURO_TEST_DAY");
-        Button? fresh = null;  // the button for a new game
-        var saves = 0;
-        // Look through the saves for the right one.
-        for (var i = 0; i < load.loadButtons.length; i++)
-        {
-            var save = load.loadButtons.__get(i)?.TryCast<LoadButton>();
-            if (save?.saveNode?.header?.id == "NEW") fresh = save.button;
-            else saves++;
-            if (save?.saveNode is { header: not null } node &&
-                (testDay == null ? node.latest : $"{node.header.day}" == testDay))
-                return ($"latest save (day {node.header.day}, {node.header.id})", save.button);
-        }
+        // For testing: NEURO_TEST_DAY=9 loads the save of day 9 instead of the latest one, until she loses
+        var testDay = back >= 0 ? null : Environment.GetEnvironmentVariable("NEURO_TEST_DAY");
+        var saves = Enumerable.Range(0, load.loadButtons.length).Select(i => load.loadButtons.__get(i)?.TryCast<LoadButton>())
+            .Where(b => b?.saveNode?.header != null).Select(b => b!).ToList();
+        var fresh = saves.FirstOrDefault(b => b.saveNode.header.id == "NEW");  // the button for a new game
+        if (fresh != null) saves.Remove(fresh);
+        // The day that she lost, or some days before it. Every save hangs on the one of the day before.
+        var again = back < 0 ? null : saves.FirstOrDefault(b => b.saveNode.header.id == saveId)?.saveNode;
+        for (var i = 0; i < back && again?.parent?.header is { id: not "NEW" }; i++) again = again.parent;
+        // Look through the saves for the right one. Usually that is the latest.
+        if (saves.FirstOrDefault(b => again != null ? b.saveNode.header.id == again.header.id
+            : testDay != null ? $"{b.saveNode.header.day}" == testDay : b.saveNode.latest) is { } save)
+            return ($"{(again == null ? "latest save" : "save to play again")} (day {save.saveNode.header.day}, {save.saveNode.header.id})", save.button);
         // No save at all: start a new story. If there are saves, that is for the player to do.
-        return fresh != null && saves == 0 && testDay == null ? ("new game", fresh) : ("", null);
+        return fresh != null && saves.Count == 0 && testDay == null ? ("new game", fresh.button) : ("", null);
     }
 
     // A button that can be seen and clicked. The game's own lookup also finds hidden ones.

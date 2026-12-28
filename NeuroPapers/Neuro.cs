@@ -350,7 +350,13 @@ static class Neuro
                 // Text -> JSON.
                 using var json = JsonDocument.Parse(Encoding.UTF8.GetString(message.ToArray()));
                 var root = json.RootElement;
-                if (root.GetProperty("command").GetString() != "action") continue;  // we only care about her choices
+                var kind = root.GetProperty("command").GetString();
+                if (kind == "actions/reregister_all")  // the server has forgotten what she can do, so send everything again
+                {
+                    registered.Clear();
+                    await Register();
+                }
+                if (kind != "action") continue;  // from here on it is about her choices
 
                 var data = root.GetProperty("data");
                 var id = data.GetProperty("id").GetString();  // must be sent back with the result
@@ -426,7 +432,11 @@ static class Neuro
                 }
             }
         }
-        catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError($"Neuro: {e.Message}");
+            if (Connected) _ = Listen();  // only this message made no sense, so go on with the next one
+        }
     }
 
     // She can't approve while she says herself that something is wrong. We don't tell her whether she is right.

@@ -10,11 +10,11 @@ Stamping goes in steps. `approve` and `deny` only place the stamp, and the paper
 
 Plaques are read and then hung on the wall right away. Other things the AI may keep, such as a pennant or a photo, only go on the wall if it chooses `hang_up`, and `take_down` removes them again.
 
-> **Work in progress.** Tested mostly on the first days of the story.
+> **Work in progress.** A scripted player has played every day of the story. A real AI has mostly played the first days.
 
 ## Custom characters
 
-An optional second mod adds Neuro, Evil, Camila and Crelly to the queue. They come on a random day with a random passport, and often something is wrong with their papers. See [how to install it](#custom-characters-optional).
+An optional second mod adds Neuro, Evil, Camila, Crelly and other characters to the queue. They come on a random day with a random passport, and often something is wrong with their papers. See [how to install it](#custom-characters-optional).
 
 | Neuro and Crelly | Evil and Camila |
 |---|---|
@@ -35,6 +35,8 @@ You need Windows and **Papers, Please** on Steam.
 
 The mod loads your latest save and starts working, up to the end of the story. If you have no save yet, it starts a new story.
 
+**When the AI loses, it plays that day again by itself**, or the day before if the mistake was made there. At the start it hears what went wrong last time. If the story ends on the same day again, it goes back one day further each time, because some days can't be won any more, for example without money. Press F8 to stop it.
+
 - **Back up your saves first**, because the mod plays on them: `%APPDATA%\3909\PapersPlease`
 - To find the game folder: right-click the game in Steam > Manage > Browse local files.
 - To uninstall, remove `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `changelog.txt`, `NeuroPapers-LICENSE.txt`, `dotnet` and `BepInEx` from the game folder.
@@ -46,12 +48,12 @@ The mod loads your latest save and starts working, up to the end of the story. I
 3. Download `NeuroCharacters-<version>.zip` from [Releases](https://github.com/AntPho/neuro-papers-please/releases) and extract it into the same game folder. The files end up in `BepInEx\plugins\NeuroCharacters`.
 4. Start the game. They also come when you play yourself.
 
-Each of them can come from day 3 to 30, with a 20% chance per day. They can come back on other days, but never twice on the same day.
+Each of them can come from day 3 to 30, with a 10% chance per day. They can come back on other days, but never twice on the same day.
 
 Every character has a folder in `BepInEx\plugins\NeuroCharacters\characters`. Restart the game after changing something.
 
 - **Change when they come:** edit the first lines of `character.txt`. For example, `days 5` and `chance 100` means always on day 5. With `once yes` they only visit once per story.
-- **Remove one character:** delete their folder. Vedal never comes, he is only used as a wrong photo.
+- **Remove one character:** delete their folder. The folders `turtle` and `bread` are only used as wrong photos, and `calensk` changes how the guard looks and talks.
 - **Remove all of them:** delete the `NeuroCharacters` folder. Your saves keep working.
 
 ## Settings
@@ -66,7 +68,8 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 | `OpenDocuments` | true | The AI opens every document itself. With false the mod opens them, which costs fewer AI requests. |
 | `PokeSeconds` | 4 | About how many seconds between two pokes. The first one after something new comes after about 2 seconds. Every poke can cost an AI request, so use more seconds with a free model. |
 | `ForceSeconds` | 20 | Seconds without an action until it has to choose. Only counts while it can act. |
-| `Hints` | false | Gives advice on how to check people, and repeats the rules for everybody who comes. Meant for smaller AIs that make many mistakes. |
+| `RepeatRules` | true | Every traveller comes with the whole message again: the rules of today, the date, the wanted list and the papers. `false` = only with what is new, which costs fewer tokens. |
+| `Hints` | false | Gives advice on how to check people. Meant for smaller AIs that make many mistakes. |
 | `FastTest` | false | Runs the game about 3x too fast, for testing. |
 
 The mod connects to `ws://localhost:8000`, or to the address in the `NEURO_SDK_WS_URL` environment variable.
@@ -80,6 +83,7 @@ Look in `BepInEx\LogOutput.log` first. Lines from the mod contain `Neuro Papers`
 | The mod does nothing, or `no server` | There is no Neuro server, so you have control. Start the server first, then restart the game. If it was running, press F8. |
 | `no answer after 20 s` | The server is paused, or its AI has reached a limit. Free OpenRouter models have a daily limit, and five days in the game take about 80 requests. The mod asks two more times and then stops. |
 | The AI only waits or talks | In Gary, turn off the options that let the AI do nothing or talk instead of acting. |
+| The AI keeps losing the same day | Press F8 and play that day yourself, or load an earlier day in the menu. Then press F8 again. |
 | The characters never come | Look for `Neuro Characters` lines in the log. If there are none, check that `BepInEx\plugins\NeuroCharacters\NeuroCharacters.dll` is in the game folder. |
 | No `Neuro Papers` lines | Check that `BepInEx\plugins\NeuroPapers.dll` is in the game folder. |
 
@@ -111,7 +115,7 @@ $env:NEURO_STORY_FILE = "C:\temp\test-story.json"
 
 | Environment variable | What it does |
 |---|---|
-| `NEURO_TEST_DAY` | Loads the save of this day instead of the latest one |
+| `NEURO_TEST_DAY` | Loads the save of this day instead of the latest one, until the AI loses |
 | `NEURO_SKIP_DAY` | Jumps to this day right after loading |
 | `NEURO_SKIP_TRAVELER` | Jumps to a visitor by the game's own name, such as `RESISTER` |
 | `NEURO_TEST_VISITORS` | Puts these visitors at the front of the queue, such as `TIME_BOMBER,PRISON_GUARD_BOMB` on day 15 |
@@ -135,9 +139,10 @@ Start with `Tick` in `Auto.cs`: it runs every frame and calls everything else.
 | `Outside.cs` | Tells the AI what can be seen outside during an attack |
 | `Bomb.cs` | Disarming the time bomb of day 15 |
 | `Looks.cs` | Describes the traveller, photos and seals in words |
+| `Print.cs` | The words that are drawn into pictures, such as notes and small print |
 | `Night.cs` | The bills in the evening |
-| `Menu.cs` | Title screen, loading a save or starting a new story, newspaper |
-| `Story.cs` | Remembers special visitors |
+| `Menu.cs` | Title screen, loading a save or starting a new story, newspaper, going back after losing |
+| `Story.cs` | Remembers special visitors, and why a day was lost |
 
 The AI only knows what has been on screen, from that moment on. It gets the text of a paper when the paper is opened on the desk, and hears what people say as they say it. It can open the rulebook again to check the rules. From day 14 the page with wanted criminals stays open at the right, and the AI hears if one of the pictures looks like the person. Pictures are described in words, such as "looks like a woman, about 170 cm tall" or "this photo looks different from the person". Wrong dates, names, numbers and cities it has to find itself.
 

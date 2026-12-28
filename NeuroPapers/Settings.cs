@@ -29,8 +29,12 @@ static class Settings
             "within 2 seconds. Every poke can cost an AI request.").Value);
         ForceSeconds = System.Math.Max(3, file.Bind("Control", "ForceSeconds", 20,
             "With FreeActions: seconds without an action until she has to choose.").Value);
+        // Without FreeActions she hears nothing but the questions, so then they always have everything in them.
+        RepeatRules = file.Bind("Control", "RepeatRules", true,
+            "With FreeActions: true = every traveller comes with the whole message again: the rules of today, the date, the wanted list, " +
+            "the papers. false = only with what is new, which costs fewer tokens.").Value || !FreeActions;
         Hints = file.Bind("Control", "Hints", false,
-            "Gives advice on how to check people, and repeats the rules for everybody who comes. Meant for smaller AIs that need more help.").Value;
+            "Gives advice on how to check people. Meant for smaller AIs that need more help.").Value;
         FastTest = file.Bind("Testing", "FastTest", false,
             "Runs the game about 3x too fast, to test several days quickly. Keep it off for normal play.").Value;
     }
@@ -43,8 +47,7 @@ static class Settings
     public static int PokeSeconds { get; private set; }
     public static int FirstPoke => System.Math.Min(2, PokeSeconds);
     public static int ForceSeconds { get; private set; }
+    public static bool RepeatRules { get; private set; }
     public static bool Hints { get; private set; }
-    // Whether a question has the rules in it too. Without FreeActions she hears nothing but the questions.
-    public static bool RepeatRules => Hints || !FreeActions;
     public static bool FastTest { get; private set; }
 }

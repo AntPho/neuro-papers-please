@@ -16,6 +16,7 @@ class PaperReader
     int page = -1;  // the page we are on, -1 = not started
     long lookUntil;  // stay on this page until then
     int tidied, dragged;  // how often we moved other papers away, and this one to the middle
+    int uncovered;  // how many of these drags took something away that lay on top of it
     bool allSides;  // it has more sides than those with text, such as a photo: look at every one
 
     readonly bool aside;  // leave the traveller's other papers on the desk, instead of putting them away first
@@ -50,6 +51,10 @@ class PaperReader
     static string? NextLink(AutoEnv env, play.day.booth.Paper paper) =>
         new play.day.PaperNav(env.get_booth().get_boothEnv(), paper.def, paper.idWithIndex).autoGetNavLink(paper.pageIndex, true);
 
+    // How long this page stays open. A note is put away after this, so people who are watching get time to read it.
+    int LookTime(play.day.booth.Paper paper) => Auto.IsTheirs(paper) || Id is "Rules" or "Bulletin" ? look
+        : System.Math.Max(look, 25 * Desk.Pages(env, paper).Where(p => p.Page == page).Sum(p => p.Text.Length));  // 25 ms per letter
+
     // Call when the fake mouse is idle. Returns true when finished.
     public bool Step()
     {
@@ -74,7 +79,7 @@ class PaperReader
             if (seen.Add(page)) deadline = now + Auto.Ms(30_000);
             else if (allSides) return true; // back where we started
             // Here she gets the text. A page she knows already can be turned right away.
-            if (Auto.Show(paper) || allSides) lookUntil = now + Auto.Ms(look);
+            if (Auto.Show(paper) || allSides) lookUntil = now + Auto.Ms(LookTime(paper));
             return false;
         }
         // Turn to the next page, by clicking or dragging like a player would.
@@ -140,6 +145,7 @@ class PaperReader
     // Puts the paper on its place on the desk. Returns true if that isn't possible.
     bool Open(play.day.booth.Paper paper)
     {
+        if (dragged == 0 && Auto.CloseDrawer()) return false;
         // First put away what is lying around, so there is room.
         var tidy = dragged > 0 || tidied >= 8 ? null : !aside ? Auto.Tidy(Id) : Auto.InTheWay(Id) is { } old ? Mover.Drag(env, old) : null;
         if (tidy != null)
@@ -154,9 +160,11 @@ class PaperReader
         var size = item.autoGetSizeForPlacement(data.DeskItemPlacement.INNER);
         var middle = new app.vis.PointData(desk.x + System.Math.Min(desk.w - size.x, From + System.Math.Max(0, To - From - size.x) * Place),
             env.layout.booth.y + desk.y + (desk.h - size.y) * Height);
-        if (dragged < 3 && env.getDeskItemMoveToInnerDrag(item, middle, null!) is { } drag)
+        if (dragged - uncovered < 3 && env.getDeskItemMoveToInnerDrag(item, middle, null!) is { } drag)
         {
             dragged++;
+            // It takes what lies on top away first, one by one. Those drags are no failed tries.
+            if (uncovered < 8 && env.getDeskItemExposureDrag(item) != null) uncovered++;
             input.run(drag.toInputAction(0, null!));
             return false;
         }

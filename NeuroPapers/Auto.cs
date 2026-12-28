@@ -75,6 +75,7 @@ static class Auto
     static Shooter? shooter;                       // set while shooting
     static Bomb? bomb;                             // set while working on the time bomb
     static bool ticking;                           // the time bomb hasn't been disarmed yet
+    static string? blownUp;                        // set when a bomb has destroyed the booth: what happened. The day is lost then
     static bool alarm;                             // Neuro was asked what to do about an attack
     static HashSet<string> before = new();         // items that were already here when this traveller came
     static readonly Dictionary<string, int> origin = new();  // items an earlier traveller left here, and on which day
@@ -86,7 +87,7 @@ static class Auto
     static bool remarkable;                        // this visitor is worth remembering
     static bool special;                           // one of the game's scripted travellers, some have a story to tell
 
-    // How the inspect action works. Only what she can't find out from the game itself. She hears it once.
+    // How the inspect action works. Only what she can't find out from the game itself. She hears it once a day.
     const string Basics = "How to use inspect:\n" +
         "- To report a missing document, compare Booth/Counter with the rule that asks for it.\n" +
         "- If a paper has no seal, compare the paper itself with Rules/SealRequired.\n" +
@@ -140,12 +141,12 @@ static class Auto
         findings.Clear();
         compared.Clear();
         unusable.Clear();
+        refused.Clear();
         said.Clear();
         bookReads = 0;
         Neuro.SetBook(true);
         told.Clear();
         introduced = recap = false;
-        gaveEzic = null;
         Happened("A new person walks up to your booth.");
         // From here on: first wait for the papers (asking), then ask Neuro.
         calling = sawWorking = pending = false;
@@ -255,6 +256,7 @@ static class Auto
     static bool wasFast;  // Neuro has played with FastTest since the game started
     static readonly System.Diagnostics.Stopwatch sinceUpdate = System.Diagnostics.Stopwatch.StartNew();
     static bool newDay;  // a day has started that we haven't prepared for yet
+    static long retryAt;  // something went wrong: when to go on. 0 = nothing did
 
     // Looks at the switch key, and gives control to Neuro or to the player when that has to change.
     static void Switch(Game game)
@@ -333,13 +335,14 @@ static class Auto
             if (!Menu.InDay(game))
             {
                 // The day has just ended while we were still busy: drop everything.
-                if (hand != null || inspector != null || reader != null || mover != null || bomb != null || shooter != null || asking || calling || pending || alarm)
+                if (hand != null || inspector != null || reader != null || mover != null || bomb != null || shooter != null || asking || calling || pending || alarm || blownUp != null)
                 {
-                    Plugin.Logger.LogInfo($"DAY ended{(ticking ? ", the bomb exploded" : "")}");
-                    Happened("The working day is over.");
-                    if (ticking) Neuro.Tell("The bomb in your booth exploded. The day is lost.");
-                    ticking = false;
+                    Plugin.Logger.LogInfo($"DAY ended. {blownUp}");
+                    if (blownUp == null) Happened("The working day is over.");
                     FinishVisitor();
+                    if (blownUp != null) Lost(blownUp);
+                    blownUp = null;
+                    ticking = false;
                     said.Clear();
                     Neuro.Cancel();
                     Neuro.SetBook(false);
@@ -348,6 +351,13 @@ static class Auto
                 }
                 Navigate(game, ref current);  // click through the menus
                 return;
+            }
+
+            // After an error: look at the booth again, instead of standing still for the rest of the day.
+            if (retryAt != 0 && Environment.TickCount64 > retryAt)
+            {
+                retryAt = 0;
+                StartCalling();
             }
 
             // 3. An attack goes before everything else.
@@ -427,6 +437,7 @@ static class Auto
         {
             Plugin.Logger.LogError($"Auto: {e}");
             End();
+            retryAt = Environment.TickCount64 + 5000;
         }
     }
 
@@ -457,7 +468,9 @@ static class Auto
         env = null;
         said.Clear();
         ticking = false;
+        blownUp = null;
         unreachable.Clear();
+        failedReads = 0;
         env = new AutoEnv(Bootstrap!, null!);
         // For testing: NEURO_SKIP_DAY=12 jumps to that day right after loading
         if (!skipped && int.TryParse(Environment.GetEnvironmentVariable("NEURO_SKIP_DAY"), out var skipTo))
@@ -494,10 +507,18 @@ static class Auto
         toldToday.Clear();
         someoneToday = false;
         rulesChecked = false;
-        gaveEzic = null;
+        basicsTold = false;
         // The date is on the screen now too
         var date = env.hasBooth() ? Desk.Date(env) : "";
         Happened($"Day {env.getDayId()} starts.{(string.IsNullOrWhiteSpace(date) ? "" : $" Today is {date}.")} You are in your booth.");
+        // She plays a day again: tell her what went wrong, and let her read the bulletin once more
+        if (OnlyNew(Story.Lessons(), true) is { Length: > 0 } lessons) Neuro.Tell(lessons, silent: true);
+        if (env.getDayId() <= lastDay)
+        {
+            shown.RemoveWhere(page => page.StartsWith("Bulletin/"));
+            read.Remove("Bulletin");
+        }
+        lastDay = env.getDayId();
         StartCalling();
         StartBriefing();
     }
@@ -526,7 +547,8 @@ static class Auto
         {
             // The first time, she can open the rulebook herself. If she doesn't, we do. On later days only the pages
             // that have changed are opened.
-            if (next.idWithIndex == "Rules" && Settings.FreeActions && !BookAsked && !shown.Any(page => page.StartsWith("Rules/")))
+            var whole = next.idWithIndex == "Rules" && !shown.Any(page => page.StartsWith("Rules/"));
+            if (whole && Settings.FreeActions && !BookAsked)
             {
                 var now = Environment.TickCount64;
                 if (bookUntil == 0)
@@ -555,7 +577,9 @@ static class Auto
                 EndOn = next.idWithIndex == "Bulletin" && WantedPage() ? "criminals" : "",
                 EndAt = next.idWithIndex == "Bulletin" && WantedPage() ? WantedEnd : -1
             };
-            BookAsked = false;
+            // Opening the whole book is what she asked for with check_rulebook. If this is something else, such as the
+            // bulletin, her request stays: she gets the book when it is opened, or from ReadBook() after this.
+            if (whole) BookAsked = false;
             return;
         }
         briefing = false;  // now the first traveller can come
@@ -591,15 +615,24 @@ static class Auto
         knownRules = rules;
     }
 
-    // Which of the secret Ezic papers she gave to the person who is here now, or null.
-    static string? gaveEzic;
+    static int lastDay;  // the day she played before this one
 
-    // The story has ended, called by Menu.cs with the text of the first page. If she had just given away an Ezic paper,
-    // that is why. She may play the day again, so Story.cs remembers it.
-    internal static void StoryEnded(string text)
+    // The booth is destroyed, called by BlownUpPatch. Tick() does the rest when the game leaves the booth.
+    internal static void BlownUp()
     {
-        if (gaveEzic != null && env != null) Story.Learn($"On day {env.getDayId()} you gave {gaveEzic} to the investigator with the badge who asked about a suspicious group, and your story ended: {text}");
-        gaveEzic = null;
+        if (playing) blownUp = ticking ? "The bomb in your booth exploded." : "Your booth was blown up in the attack.";
+    }
+
+    // She has lost this day, so she plays it again, or an earlier one (see Menu.PlayAgain). She remembers what she saw,
+    // to do better this time.
+    // why = what was on the screen, end = the game's name for the ending. Empty if the story hasn't ended.
+    internal static void Lost(string why, string end = "")
+    {
+        var day = Menu.Today;
+        var from = Menu.PlayAgain(end);
+        Plugin.Logger.LogInfo($"LOST day {day}, going back to the start of day {from}");
+        Story.Learn(from, $"You lost on day {day}: {why}");
+        Neuro.Tell($"You lost day {day}, but you get another try. You go back to the start of day {from}.");
     }
 
     // Whether the test shortcuts above were used. Once is enough, or we would skip every day.
@@ -700,7 +733,7 @@ static class Auto
     static bool CanGive(play.day.booth.Paper paper) => paper.deskItem.get_giveable().ToString() != "NO";
 
     // Papers that leave with the traveller. Anything else is the player's to keep or give away.
-    static bool IsTheirs(play.day.booth.Paper paper) => paper.def.stay.ToString() == "NONE";
+    internal static bool IsTheirs(play.day.booth.Paper paper) => paper.def.stay.ToString() == "NONE";
 
     // After the stamp: gives the traveller's papers back. They may still refuse to leave, or want
     // something else, so afterwards we look at the booth again.
@@ -725,14 +758,35 @@ static class Auto
     static void Give(string id)
     {
         var player = NewHand();
-        player.steps.push(AutoStepTraveler.Give(id));
+        AddGive(player, id);
         hand = player;
     }
 
-    // The documents she can open herself: what the traveller put on the counter. Not what she asked for, such as the
-    // photos of a search. The names of the actions, and which paper it is.
+    static play.day.booth.DeskItem? giving;  // what is being given to the traveller now
+    static readonly HashSet<string> refused = new();  // what this traveller handed right back
+
+    static void AddGive(AutoTraveler player, string id)
+    {
+        giving = env!.findDeskItemWithId(id);
+        player.steps.push(AutoStepTraveler.Give(id));
+    }
+
+    // The auto-player gives an item over and over until it is gone. But some people hand it right back, such as the man who
+    // wants her to keep his watch: then there is a new item with the same name. She chose to give it once, so stop there.
+    internal static bool CameRightBack(AutoStepTraveler step)
+    {
+        if (giving == null || step.TryCast<AutoStepTraveler_Give>()?.deskItemId is not { } id) return false;
+        if (env!.findDeskItemWithId(id) is not { } item || item.Pointer == giving.Pointer) return false;
+        Plugin.Logger.LogInfo($"GIVE {id} came right back");
+        refused.Add(id);
+        Story.Did($"got {id} right back");
+        return true;
+    }
+
+    // The documents she can open herself: what the traveller put on the counter. Not what the machines in the booth
+    // printed, such as the photos of a search. The names of the actions, and which paper it is.
     static Dictionary<string, string> Closed() => Papers()
-        .Where(p => IsTheirs(p) && IsUnread(p) && !new[] { "Photo", "Fingerprints", "IdentityRecord", "VisaSlip" }.Any(p.def.id.StartsWith))
+        .Where(p => IsTheirs(p) && IsUnread(p) && !new[] { "Photo", "Fingerprints", "IdentityRecord", "VisaSlip", "HintMissing" }.Any(p.def.id.StartsWith))
         .ToDictionary(p => OpenName(p.idWithIndex), p => p.idWithIndex);
 
     // Whether today's bulletin has a page with wanted criminals, and there is a desk with room to leave it open.
@@ -883,6 +937,8 @@ static class Auto
         var message = Desk.Read(env!, paper, paper.pageIndex);
         Plugin.Logger.LogInfo($"SHOWN {message}");
         Neuro.Tell(message, silent: true);
+        // What somebody gave her belongs to the memory of that visitor
+        if (!IsTheirs(paper) && !before.Contains(paper.idWithIndex) && Desk.Printed(paper, paper.pageIndex) is { } print) Story.Note(paper.idWithIndex, print);
         // Papers that don't leave with the traveller, such as the rulebook, she knows all day
         (IsTheirs(paper) ? told : toldToday).UnionWith(message.Split('\n').Skip(1));
         return true;
@@ -924,7 +980,7 @@ static class Auto
             if (!env!.get_hasCarousel() && reader.Id is not ("Rules" or "Bulletin") && reader.Opened &&
                 Papers().Any(p => p.idWithIndex == reader.Id && !IsTheirs(p)))
                 mover = new Mover(env, input, reader.Id, Mover.Where.Away);
-            if (reader.Turned && !reader.Id.StartsWith("Photo") && !before.Contains(reader.Id)) remarkable = true;
+            if ((reader.Turned || Print.IsFact(Kind(reader.Id))) && !reader.Id.StartsWith("Photo") && !before.Contains(reader.Id)) remarkable = true;
             reader = null;
             if (askAfterReading) AskAgain(0.3);  // otherwise Brief() goes on
             return;
@@ -1027,9 +1083,9 @@ static class Auto
             wantedMoved = inspector.First.StartsWith("Bulletin/") || inspector.Second.StartsWith("Bulletin/");
             if (inspector.Failed) unusable.UnionWith(new[] { inspector.First, inspector.Second });  // don't try these again
             var talks = inspector.Discrepancy;  // they are questioned about it
-            // The rulebook goes back into its slot, so it doesn't cover the papers
-            if (!env!.get_hasCarousel() && (inspector.First.StartsWith("Rules/") || inspector.Second.StartsWith("Rules/")))
-                mover = new Mover(env, input, "Rules", Mover.Where.Away);
+            // The rulebook goes back into its slot, and her own note to the side, so they don't cover the papers
+            var mine = new[] { inspector.First, inspector.Second }.Select(f => f.Split('/')[0]).FirstOrDefault(p => p is "Rules" or "BrothelHelp");
+            if (!env!.get_hasCarousel() && mine != null) mover = new Mover(env, input, mine, Mover.Where.Away);
             inspector = null;
             AskAgain(talks ? 1 : 0.3); // the answers may have changed things, so look again
             return;
@@ -1154,7 +1210,7 @@ static class Auto
         // Build the text for Neuro. "facts" is filled by Desk.cs with everything that can be inspected.
         var facts = new HashSet<string>();
         var state = Desk.Describe(env, facts, out var transcript);
-        if (!Settings.RepeatRules) state = state[state.IndexOf("## Booth")..];  // she got the rules in the morning
+        if (!Settings.RepeatRules) state = state[state.IndexOf("## Booth")..];  // then the ones of this morning are enough
         else state += transcript;
         Neuro.ReasonNeeded = env.getDay().hasFeature(play.day.Feature.DENIAL_REASON);
         var closed = Closed();
@@ -1229,6 +1285,9 @@ static class Auto
             if (verdict == "APPROVED") actions.Add("deny");
             actions.Add("return_documents");
         }
+        // The game only takes an unstamped passport back when they asked for it, like the man with two passports
+        var wantsBack = canStamp && !deciding && toStamp!.get_giveable().ToString() != "NO";
+        if (wantsBack) actions.Add("return_documents");
         // The boss only wants his plaques on the wall, so everything else is her choice
         var canHang = Papers().Where(p => !Mover.IsPlaque(p) && !IsTheirs(p) && p.deskItem.get_canHangOnWall() && !p.deskItem.get_isHidden()).ToList();
         var toHang = canHang.Where(p => !IsOnWall(p)).Select(p => p.idWithIndex).ToArray();
@@ -1245,16 +1304,17 @@ static class Auto
         }
         if (toReturn.Length > 0) actions.Add("return_item");
         if (toGive.Length > 0) actions.Add("give");
+        string Refused(string item) => refused.Contains(item) ? ". You gave it to them, but they handed it right back" : "";
         if (items.Count > 0)
             state += "## Items this person would take from you\n" +
-                string.Concat(toReturn.Select(i => $"- {i}, which they gave you\n")) + string.Concat(toGive.Select(i =>
-                    $"- {i}, which is yours{(origin.TryGetValue(i, out var day) ? $". You got it from somebody at your booth on day {day}" : "")}\n")) +
+                string.Concat(toReturn.Select(i => $"- {i}, which they gave you{Refused(i)}\n")) + string.Concat(toGive.Select(i =>
+                    $"- {i}, which is yours{(origin.TryGetValue(i, out var day) ? $". You got it from somebody at your booth on day {day}" : "")}{Refused(i)}\n")) +
                 // People without papers to stamp stay at the counter until they get something
                 (canStamp || deciding ? "" : toReturn.Length > 0 ? "They wait at your booth until they have back what they gave you, and nobody else can come until they leave.\n"
                     : "They are waiting at your booth, and nobody else can come until they leave.\n") +
                 (toReturn.Length > 0 && toGive.Length > 0 ? "They don't need your own things to leave. It is up to you whether you give those.\n" : "") +
                 // Only after it went wrong once: then she knows it, like a player would
-                (Story.Lesson is { } lesson && toGive.Any(i => i.StartsWith("Ezic")) ? $"- You remember from an earlier try: {lesson}\n" : "");
+                (Story.EzicLesson is { } lesson && toGive.Any(i => i.StartsWith("Ezic")) ? $"- You remember from an earlier try: {lesson}\n" : "");
         // Facts she can compare. The name is what Neuro sees, the Command is what we do.
         var comparisons = new Dictionary<string, Command>();
         if (canInspect && (!stamped || deciding))
@@ -1288,18 +1348,25 @@ static class Auto
         }
 
         // Put the parts together: how to check + what she remembers + what is on the desk.
-        // What she knows already isn't repeated, except what she needs to decide: after every inspection the papers
-        // she compared, and with the setting Hints the rules when somebody comes. Otherwise those get lost between older messages.
+        // The first message about somebody has everything in it, also the rules. Otherwise those get lost between older
+        // messages. After that she only gets what is new, and after every inspection the papers she compared.
         CompareRules();  // if somebody came before Brief() could do it
         var last = findings.LastOrDefault();
         var justCompared = last == null ? System.Array.Empty<string>()
             : new[] { last.First, last.Second }.Select(f => f.Split('/')[0]).Where(p => p is not ("Rules" or "Speech")).ToArray();
-        Func<string, bool> Whole = title => introduced ? justCompared.Any(title.StartsWith) : Settings.Hints && title.StartsWith("Rules in effect");
-        if (introduced && !recap) Whole = _ => false;
-        recap = false;
+        // Which parts she gets completely, by their heading.
+        bool Whole(string title)
+        {
+            var first = told.Add(title);  // false if she has had this part already
+            // The first message about them. Not what they said: she has heard that just now.
+            if (!introduced) return Settings.RepeatRules && !title.StartsWith("The conversation");
+            // The rulebook page of their country can come later, because the country may only be known when the passport is open.
+            return recap && justCompared.Any(title.StartsWith) || Settings.RepeatRules && first && title.StartsWith("Rules (page");
+        }
         var advice = Settings.Hints ? HowTo : "";
         var news = OnlyNew(advice + Story.Text(), true) + OnlyNew(state, whole: Whole);
         introduced = true;
+        recap = false;
         state = advice + Story.Text() + state;
         if (!basicsTold && !Settings.Hints && comparisons.Count > 0)
         {
@@ -1307,7 +1374,7 @@ static class Auto
             Neuro.Tell(Basics, silent: true);
         }
         // The question itself. Every (a ? b : c) means: b if a is true, or else c.
-        // First what is the same for everybody. She hears that once a day.
+        // First what is the same for everybody.
         var daily = "You are the border inspector. Check the traveller's papers, then pick your next action. " +
             (!Settings.Hints ? "" :
                 "Check the papers against each other, today's date and the rules in effect today. " +
@@ -1318,10 +1385,11 @@ static class Auto
                     "Think about what you remember and what they say; whether you go along with it is your own choice. " : ""));
         // Then what is about this person.
         var personal =
-            (items.Count > 0 && canStamp ? $"This person would take something from you ({string.Join(", ", items)}). " +
+            (canStamp && items.Except(refused).Any() ? $"This person would take something from you ({string.Join(", ", items.Except(refused))}). " +
                 "If you want to give it, do that before you stamp. " : "") +
             (Settings.Hints && foundDiscrepancy && canStamp ? "You found a discrepancy: the ministry expects you to deny the traveller " +
                 "unless it was cleared up, and fines you for mistakes. " : "") +
+            (wantsBack ? "This person would also take their papers back without a stamp. " : "") +
             (deciding ? "You have stamped their papers. If you are done, give everything back with return_documents. "
                 : confiscated ? "The passport is in the drawer, so your stamp goes on the slip that replaces it. "
                 : canStamp && !hasPassport ? "There is no passport to stamp, only a visa slip: deny the traveller with it. "
@@ -1331,7 +1399,7 @@ static class Auto
         // For when she may act freely: the same sentences, but only those she hasn't had yet.
         string NewSentences(string text, HashSet<string> heard) => string.Concat(text.Split(". ", StringSplitOptions.RemoveEmptyEntries)
             .Where(heard.Add).Select(s => s.TrimEnd(' ', '.') + ". "));
-        news += NewSentences(daily, toldToday) + NewSentences(personal, told);
+        news += NewSentences(daily, Settings.RepeatRules ? told : toldToday) + NewSentences(personal, told);
         Plugin.Logger.LogInfo($"ASK {string.Join(", ", actions)} (to stamp: {toStamp?.idWithIndex ?? "nothing"}, {comparisons.Count} inspections)\n{state}");
         askedAbout = Options(booth);  // WatchBooth compares with this
         pending = true;
@@ -1362,7 +1430,7 @@ static class Auto
         var state = "# There is a ticking BOMB in your booth!\n" +
             (side == "open" ? $"The cover is open. You see four red wires. Each is connected to a numbered box on the outside. From left to right: {string.Join(", ", wires)}.\n"
                 : "It has a cover with four screws.\n") +
-            "## The conversation so far\n- " + string.Join("\n- ", said) + "\n";
+            "## The conversation so far\n- " + string.Join("\n- ", said) + "\n" + Story.Lessons();
         Plugin.Logger.LogInfo($"ASK bomb {action}\n{state}");
         askedAbout = Options(booth);
         pending = true;
@@ -1398,6 +1466,25 @@ static class Auto
         current = input.stepAndGetInput();  // from now on the game sees our mouse
     }
 
+    // The confiscation drawer opens over the part of the desk where passports are read, so the next one would fall into it
+    // and count as confiscated. The game doesn't always close it again. Returns true if it is being closed now.
+    internal static bool CloseDrawer()
+    {
+        if (!DrawerIsOpen())
+        {
+            drawerTries = 0;
+            return false;
+        }
+        if (drawerTries++ >= 3) return false;  // it doesn't work, so go on
+        input!.run(test.auto.Action.Click(0, env!.getFilerHandleCenter()));
+        return true;
+    }
+
+    static int drawerTries;  // how often we clicked on it, and it was still open
+
+    // There is no drawer before day 24. Small windows show it in another way.
+    static bool DrawerIsOpen() => env!.get_booth().filer != null && !env.get_hasCarousel() && env.isFilerOpen();
+
     // Clicks the megaphone once the booth is empty. The real mouse keeps working while we wait.
     // "ready" becomes false again once the megaphone was clicked, so that is how we know it worked.
     static void CallNext(ref app.ent.Input current)
@@ -1422,10 +1509,19 @@ static class Auto
             if (!ready)
             {
                 if (clicked) Plugin.Logger.LogInfo("CALL next traveller called");
+                // Someone is here, such as a visitor before opening time. Or the last one of the day, when Neuro takes over from
+                // the player: the time can be up while somebody still waits for an answer.
+                else if (booth.autoIsWorking()) AskAgain();
                 else if (booth.get_timeIsUp()) Plugin.Logger.LogInfo("CALL day is over, not calling");
-                else if (booth.autoIsWorking()) AskAgain(); // someone is here, e.g. a visitor before opening time
                 else return; // the last traveller is still leaving
                 calling = false;
+                return;
+            }
+
+            // Somebody who runs off leaves their passport here, and the game puts that in the drawer.
+            if (!clicked && CloseDrawer())
+            {
+                StepInput(ref current);
                 return;
             }
 
@@ -1493,6 +1589,7 @@ static class Auto
         // Push to steps, not queue(): queue() is only for use inside runStep, and
         // runNextStep() discards anything queued before it.
         player.clearSteps();
+        giving = null;
         player.steps.push(AutoStepTraveler.WaitForBoothWorking);  // first step: someone must be at the counter
         handDeadline = Environment.TickCount64 + 60_000;  // stuck if it takes more than a minute
         return player;
@@ -1516,6 +1613,7 @@ static class Auto
                 stamped = true;
                 handedBack = false;
                 verdict = action == "approve" ? "APPROVED" : "DENIED";
+                refused.Clear();  // this may change what they want
                 player.steps.push(AutoStepTraveler.StampSequence(stampedId,
                     action == "approve" ? data.StampApprovalKind.APPROVED : data.StampApprovalKind.DENIED));
                 break; // the papers stay until she chooses return_documents
@@ -1526,9 +1624,10 @@ static class Auto
                 break;
             case "give":
             case "return_item":
-                if (action == "give" && command.First!.StartsWith("Ezic")) gaveEzic = command.First;
                 if (action == "return_item") cameBack = Environment.TickCount64;
-                player.steps.push(AutoStepTraveler.Give(command.First));
+                var filed = env!.get_booth().autoFindPaper(command.First)?.deskItem.get_isInFiler() == true;
+                AddGive(player, command.First!);
+                if (filed && !env.get_hasCarousel()) player.steps.push(AutoStepTraveler.ConfiscatePassport_ToggleFiler(false));  // close it again
                 break;
             case "poison_passport":
                 poisonUsed = true;
@@ -1567,6 +1666,7 @@ static class Auto
         shooter = null;
         bomb = null;
         asking = calling = pending = returning = alarm = briefing = false;
+        retryAt = 0;
     }
 }
 
@@ -1581,6 +1681,16 @@ static class GameUpdatePatch
 {
     static MethodBase TargetMethod() => AccessTools.Method(AccessTools.TypeByName("Game"), "update");  // which function to hook into
     static void Prefix(Game __instance, ref app.ent.Input __0) => Auto.Tick(__instance, ref __0);
+}
+
+// When a bomb destroys the booth, the game goes to the title screen with a flash. The day is lost then.
+[HarmonyPatch(typeof(Game), "applyTransition")]
+static class BlownUpPatch
+{
+    static void Prefix(play.GameTransitionKind __0)
+    {
+        if (__0?.getTag() == "FLASH_TO_TITLE") Auto.BlownUp();
+    }
 }
 
 // Whenever a speech bubble appears, remember its text.
@@ -1635,6 +1745,31 @@ static class ReasonStampPatch
             : __instance.getDeskItemExposureDrag(__0) ?? DeskItemDrag.drag(__0, data.DeskItemPlacement.INNER, target);
         return false;
     }
+}
+
+// The auto-player puts the poison at the top left of the desk, and then the passport next to it. Our passport lies at the
+// left already, so its top would be under the poison. To reach it, the auto-player would take the poison away again, over
+// and over. So the passport goes to its place first.
+[HarmonyPatch(typeof(AutoEnv), "getNextPoisonDrag")]
+static class PoisonPatch
+{
+    const int PoisonWidth = 90;  // the room that the auto-player leaves for the poison
+
+    static void Postfix(AutoEnv __instance, ref DeskItemDrag __result)
+    {
+        // null = there is no powder left, or nothing to put it on
+        if (__result == null || __instance.get_hasCarousel() || __instance.findDeskItemWithId("Passport") is not { } passport) return;
+        var (booth, desk, space) = (__instance.layout.booth, __instance.layout.desk, __instance.kDeskItemSpacing);
+        var place = new app.vis.PointData(desk.x + space + PoisonWidth + space, booth.y + desk.y + space);
+        __result = __instance.getDeskItemMoveToInnerDrag(passport, place, null!) ?? __result;  // null = it is there already
+    }
+}
+
+// An item that they handed right back isn't given again
+[HarmonyPatch(typeof(AutoTraveler), "runStep", new[] { typeof(AutoStepTraveler) })]
+static class GiveOncePatch
+{
+    static bool Prefix(AutoStepTraveler __0) => !Auto.CameRightBack(__0);  // false = skip this step
 }
 
 // Diagnostic: logs each step once, not on every retry
