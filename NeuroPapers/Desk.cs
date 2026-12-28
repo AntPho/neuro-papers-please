@@ -12,10 +12,21 @@ using test.auto;
 // Pictures and seals are described in words by Looks.cs.
 static class Desk
 {
+    // The country of the passport. The game has no name of its own for it: there, selecting the whole passport means
+    // its country. "Passport" alone would be unclear for Neuro, so she gets this name, and GameName turns it back.
+    const string Country = "Passport/Country";
+    public static string GameName(string fact) => fact == Country ? "Passport" : fact;
+
+    // What is printed on the cover. The game writes UnitedFed, its rulebook says United Federation.
+    static string CountryOf(play.day.booth.Paper paper) => paper.def.nation == "UnitedFed" ? "United Federation" : paper.def.nation;
+
     // Example of the result: "## Passport" and then "- [Passport/Name] Costava, Jorji".
     // Returns the text for Neuro. Facts gets the ids that can be selected in inspect mode.
-    public static string Describe(AutoEnv env, HashSet<string> facts)
+    // The transcript is apart, because she has heard everything that is on it.
+    public static string Describe(AutoEnv env, HashSet<string> facts) => Describe(env, facts, out _);
+    public static string Describe(AutoEnv env, HashSet<string> facts, out string transcript)
     {
+        var spoken = new StringBuilder();
         var booth = env.get_booth();
         var boothEnv = booth.boothEnv();  // knows the value of every fact
         var text = new StringBuilder();
@@ -51,6 +62,7 @@ static class Desk
             if (paper.def.id == "Transcript") AddTranscript();
             else AddPaper(paper);
         }
+        transcript = spoken.ToString();
         // The rules come first, then the rest. Distinct = no doubles.
         return "## Rules in effect today\n- " + string.Join("\n- ", rules.Distinct()) + "\n" + text;
 
@@ -70,7 +82,7 @@ static class Desk
         {
             var paths = boothEnv.transcriptFactPaths;
             if (paths == null || paths.length == 0) return;
-            text.AppendLine("## Transcript (what was said in the booth)");
+            spoken.AppendLine("## Transcript (what was said in the booth)");
             for (var i = 0; i < paths.length; i++)
             {
                 var path = paths.__get(i)?.ToString();  // __get(i) is how the game's own lists are read
@@ -78,7 +90,7 @@ static class Desk
                 // The game stores this as a number of months, e.g. 0.5. The player hears "14 days".
                 if ((path is "Speech/Duration" or "Traveler/Duration") && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var months))
                     value = months < 1 ? $"{System.Math.Round(months * 28)} days" : months == 1 ? "1 month" : $"{value} months";
-                AddLine(path, value);
+                AddLine(path, value, spoken);
             }
         }
 
@@ -88,8 +100,9 @@ static class Desk
         {
             "Bulletin" => page == "criminals",
             // Its rules are at the top of the text already
-            "Rules" => nations.Any(n => PageOf(n) == page),
-            _ => CitationNumber(id) == -1 || CitationNumber(id) == citation  // only the newest citation
+            "Rules" => Settings.RepeatRules && nations.Any(n => PageOf(n) == page),
+            // She hears about a citation when it is printed
+            _ => CitationNumber(id) == -1 || Settings.RepeatRules && CitationNumber(id) == citation  // only the newest citation
         };
 
         // The rulebook page of a country, e.g. region-ar for Arstotzka
@@ -101,12 +114,15 @@ static class Desk
             var id = paper.idWithIndex;
             var nav = new play.day.PaperNav(boothEnv, paper.def, id);  // knows which pages it has
             var notes = new List<string>(); // things the player sees that aren't text
-            if (!string.IsNullOrEmpty(paper.def.nation)) notes.Add($"country on the cover: {paper.def.nation}");
+            // An opened passport gets its country as a line of its own, see below
+            var opensWithCountry = id == "Passport" && !string.IsNullOrEmpty(paper.def.nation) && !paper.deskItem.get_isInFiler() &&
+                Pages(env, paper).Any(p => Auto.IsShown(paper, p.Page, p.Text));
+            if (!string.IsNullOrEmpty(paper.def.nation) && !opensWithCountry) notes.Add($"country on the cover: {CountryOf(paper)}");
             if (paper.deskItem.get_isInFiler()) notes.Add("in the confiscation drawer");
             else if (paper.def.stampable)
                 notes.Add(id == "Passport" ? "has room for your visa stamp" : "blank visa slip to stamp, for denials only");
             if (notes.Count > 0) text.AppendLine($"## {id}\n- {string.Join("\n- ", notes)}");
-            var closed = false;  // is there a page with text that she hasn't seen?
+            var (opened, closed) = (false, false);  // are there pages with text that she has seen, and that she hasn't?
             // Go through the pages...
             for (var p = 0; p < paper.def.pages.length; p++)
             {
@@ -114,9 +130,11 @@ static class Desk
                 var lines = Lines(boothEnv, paper, p);
                 if (lines.Count == 0) continue;
                 if (!Auto.IsShown(paper, p, PageText(lines))) { closed = true; continue; }
+                opened = true;
                 var about = id.StartsWith("Citation") ? " (your mistake with an EARLIER traveller, not this one)" : "";
                 var print = Repeat(id, paper.def.pages.__get(p).TryCast<data.Page>()!.id);
                 if (print) text.AppendLine($"## {Title(paper, p)}{about}");
+                if (opensWithCountry) AddLine(Country, CountryOf(paper));
                 foreach (var (path, value) in lines)
                 {
                     // What is in the drawer belongs to somebody else
@@ -130,20 +148,21 @@ static class Desk
                     if (path != null && path.StartsWith("Rules/Rule")) rules.Add($"[{path}] {value}");
                 }
             }
-            if (closed) text.AppendLine($"- {id}: not opened completely, so you don't know everything that is on it");
+            if (opened && closed) text.AppendLine($"- {id}: not opened completely, so you don't know everything that is on it");
         }
 
         // Adds one line. With its [name] in front if it can be selected in inspect mode.
-        void AddLine(string? path, string? value)
+        void AddLine(string? path, string? value, StringBuilder? to = null)
         {
+            to ??= text;
             if (string.IsNullOrWhiteSpace(value)) return;
             value = OneLine(value);
-            if (path != null && boothEnv.autoCanInspectFactPath(path))
+            if (path != null && boothEnv.autoCanInspectFactPath(GameName(path)))
             {
                 facts.Add(path);
-                text.AppendLine($"- [{path}] {value}");
+                to.AppendLine($"- [{path}] {value}");
             }
-            else text.AppendLine($"- {value}");
+            else to.AppendLine($"- {value}");
         }
     }
 
@@ -215,7 +234,8 @@ static class Desk
     public static string Read(AutoEnv env, play.day.booth.Paper paper, int page)
     {
         var boothEnv = env.get_booth().boothEnv();
-        return $"You look at {Title(paper, page)}. It says:\n" + string.Join("\n", Lines(boothEnv, paper, page)
+        var country = paper.idWithIndex == "Passport" && !string.IsNullOrEmpty(paper.def.nation) ? $"- [{Country}] {CountryOf(paper)}\n" : "";
+        return $"You look at {Title(paper, page)}. It says:\n{country}" + string.Join("\n", Lines(boothEnv, paper, page)
             .Select(l => $"- {(l.Path == null ? "" : $"[{l.Path}] ")}{OneLine(Looks.Picture(boothEnv, l.Path, l.Value) ?? l.Value)}"));
     }
 
@@ -240,7 +260,7 @@ static class Desk
         {
             var group = groups.__get(g)?.TryCast<data.FactGroup>();
             if (group == null) continue;
-            var members = facts.Where(f => group.hasPath(f)).ToList();  // the facts of this group that are here
+            var members = facts.Where(f => group.hasPath(GameName(f))).ToList();  // the facts of this group that are here
             // Every fact with every other one, each pair only once.
             for (var i = 0; i < members.Count; i++)
                 for (var j = i + 1; j < members.Count; j++)
@@ -272,6 +292,8 @@ static class Desk
         // Whether it makes no sense to compare a with b.
         bool Pointless(string a, string b)
         {
+            // The country only says something about rules for a country, and about the country on another paper
+            if (a == Country && !IsCountryRule(b) && !b.EndsWith("/Nation")) return true;
             var isDate = a is "Booth/Clock" or "Bulletin/NowDate" or "Rules/RuleNeedCurrentDocs";
             if (isDate && b.EndsWith("/Duration")) return true;
             // What they said first, and how they corrected it after a question
@@ -348,6 +370,10 @@ static class Desk
                 ?.TryCast<data.FactRelationship_AGREE>() != null;
         }
     }
+
+    // "No entry from Impor", "Arstotzkan citizens only", "Detain all Kolechians"
+    static bool IsCountryRule(string fact) => fact == "Rules/RuleArstotzkaOnly" ||
+        fact.StartsWith("Rules/RuleNo") && fact != "Rules/RuleNoContraband" || fact.StartsWith("Rules/RuleDetain");
 
     // "All Kolechians must be searched"
     public static bool IsSearchRule(string fact) => fact.StartsWith("Rules/RuleSearch");

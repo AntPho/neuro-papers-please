@@ -25,9 +25,12 @@ static class Settings
         OpenDocuments = file.Bind("Control", "OpenDocuments", true,
             "With FreeActions: true = Neuro opens every document herself. false = they are opened for her, which costs fewer AI requests.").Value;
         PokeSeconds = System.Math.Max(2, file.Bind("Control", "PokeSeconds", 4,
-            "With FreeActions: about how many seconds between two pokes. Every poke can cost an AI request.").Value);
+            "With FreeActions: about how many seconds between two pokes. The first one after something new always comes " +
+            "within 2 seconds. Every poke can cost an AI request.").Value);
         ForceSeconds = System.Math.Max(3, file.Bind("Control", "ForceSeconds", 20,
             "With FreeActions: seconds without an action until she has to choose.").Value);
+        Hints = file.Bind("Control", "Hints", false,
+            "Gives advice on how to check people, and repeats the rules for everybody who comes. Meant for smaller AIs that need more help.").Value;
         FastTest = file.Bind("Testing", "FastTest", false,
             "Runs the game about 3x too fast, to test several days quickly. Keep it off for normal play.").Value;
     }
@@ -38,6 +41,10 @@ static class Settings
     public static bool FreeActions { get; private set; }
     public static bool OpenDocuments { get; private set; }
     public static int PokeSeconds { get; private set; }
+    public static int FirstPoke => System.Math.Min(2, PokeSeconds);
     public static int ForceSeconds { get; private set; }
+    public static bool Hints { get; private set; }
+    // Whether a question has the rules in it too. Without FreeActions she hears nothing but the questions.
+    public static bool RepeatRules => Hints || !FreeActions;
     public static bool FastTest { get; private set; }
 }

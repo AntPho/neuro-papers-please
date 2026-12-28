@@ -33,7 +33,7 @@ class Inspector
     public Inspector(AutoEnv env, AutoInput input, string first, string second)
     {
         (this.env, this.input, this.first, this.second) = (env, input, first, second);
-        pair = new data.CorrelationPair(first, second);
+        pair = new data.CorrelationPair(Desk.GameName(first), Desk.GameName(second));
         Result = $"{first} vs {second}: could not be compared.";  // until we know better
         // The papers can stay on the desk: the auto-player gets the one it needs to the front. Only if that doesn't
         // work, or in small windows, everything is put away first.

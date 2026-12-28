@@ -46,7 +46,7 @@ static class Neuro
     static readonly Dictionary<string, string> Descriptions = new()
     {
         ["approve"] = "Stamp APPROVED, hand the papers back and let the traveller in. First write down what you compared, " +
-            "with the values: dates, sex, names, numbers and today's rules. Then say if anything is wrong.",
+            "then say if anything is wrong.",
         ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away. You can write down why.",
         ["inspect"] = "Highlight something that looks wrong in inspect mode. Then you choose what to compare it with. " +
             "If the two contradict each other, the traveller is questioned.",
@@ -68,7 +68,12 @@ static class Neuro
     // The documents have an action each, such as open_entry_permit.
     public const string Open = "open_";
     static string Describe(string name) => name.StartsWith(Open)
-        ? $"Put the {name[Open.Length..].Replace('_', ' ')} on your desk and read it." : Descriptions[name];
+        ? $"Put the {name[Open.Length..].Replace('_', ' ')} on your desk and read it."
+        : Descriptions[name] + (name == "deny" && ReasonNeeded ? " " + ReasonRule : "");
+    // From day 18 a denial needs a second stamp. The bulletin only says so on that day.
+    public static volatile bool ReasonNeeded;
+    public const string ReasonRule = "Every denial needs a REASON FOR DENIAL stamp, or you get a citation. That stamp becomes " +
+        "available after you match a discrepancy with inspect, and is then used by itself.";
     static volatile string[] allowed = System.Array.Empty<string>();         // actions in the current force
     static volatile Dictionary<string, int> bills = new();            // what "end_day" accepts, with the costs
     static volatile int money;  // what she can spend in the evening
@@ -140,15 +145,18 @@ static class Neuro
         if (!hurry && Settings.FreeActions)
         {
             var force = Environment.TickCount64 + Settings.ForceSeconds * 1000;
+            // The first poke comes soon after something new. Only the reminders after that take PokeSeconds.
+            var seconds = Settings.FirstPoke;
             while (true)
             {
                 var left = force - Environment.TickCount64;
                 // Not every time after exactly as long. No poke just before the question itself.
-                var pause = (long)(Settings.PokeSeconds * 1000 * (0.8 + Random.Shared.NextDouble() * 0.4));
+                var pause = (long)(seconds * 1000 * (0.8 + Random.Shared.NextDouble() * 0.4));
                 await Task.Delay((int)System.Math.Max(0, System.Math.Min(left, pause)));
                 if (!Open()) return;
                 if (left < pause + 1500) break;
                 Poke();
+                seconds = Settings.PokeSeconds;
             }
             var rest = force - Environment.TickCount64;
             if (rest > 0) await Task.Delay((int)rest);

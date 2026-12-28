@@ -21,9 +21,16 @@ class PaperReader
     readonly bool aside;  // leave the traveller's other papers on the desk, instead of putting them away first
     // Where on the desk: 0 = left, 1 = right
     public double Place { get; init; } = 0.5;
+    public double Height { get; init; } = 0.5;  // 0 = top, 1 = bottom
+    // The part of the desk that Place is about, in the game's pixels from the left. The whole desk is 392 wide.
+    public double From { get; init; }
+    public double To { get; init; } = 392;
 
     // The page it should be open on at the end, such as "criminals". Empty = doesn't matter
     public string EndOn { get; init; } = "";
+    // Where it should lie at the end, in pixels from the left of the desk. Turning pages can move it. -1 = doesn't matter
+    public double EndAt { get; init; } = -1;
+    bool moved;  // it has been put there
 
     // Which item this is. Others can read it, but not change it.
     public string Id { get; }
@@ -75,7 +82,17 @@ class PaperReader
         if (!allSides && unread.Count == 0)  // nothing new on the other pages
         {
             var end = EndOn == "" ? -1 : paper.def.findPageIndex(EndOn);
-            if (end < 0 || end == paper.pageIndex) return true;
+            if (end < 0 || end == paper.pageIndex)
+            {
+                if (EndAt < 0 || moved) return true;
+                moved = true;
+                var desk = env.layout.desk;
+                var size = paper.deskItem.autoGetSizeForPlacement(data.DeskItemPlacement.INNER);
+                // The middle of the paper goes to the middle of its place
+                input.run(DeskItemDrag.drag(paper.deskItem, data.DeskItemPlacement.INNER, new app.vis.PointData(desk.x + EndAt + size.x / 2,
+                    env.layout.booth.y + desk.y + desk.h / 2)).toInputAction(0, null!));
+                return false;
+            }
             unread.Add(end);  // go there
         }
         // In order, like in a book: the first unread page after this one, or else the first of all. If there is no way
@@ -147,7 +164,8 @@ class PaperReader
         var item = paper.deskItem;
         var desk = env.layout.desk;
         var size = item.autoGetSizeForPlacement(data.DeskItemPlacement.INNER);
-        var middle = new app.vis.PointData(desk.x + (desk.w - size.x) * Place, env.layout.booth.y + desk.y + (desk.h - size.y) / 2);
+        var middle = new app.vis.PointData(desk.x + System.Math.Min(desk.w - size.x, From + System.Math.Max(0, To - From - size.x) * Place),
+            env.layout.booth.y + desk.y + (desk.h - size.y) * Height);
         if (dragged < 3 && env.getDeskItemMoveToInnerDrag(item, middle, null!) is { } drag)
         {
             dragged++;

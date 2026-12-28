@@ -4,7 +4,7 @@ A mod that lets [Neuro-sama](https://github.com/VedalAI/neuro-sdk) (or another A
 
 The AI reads the papers as text and picks what to do. The mod then does it on screen with a fake mouse, like a real player: inspecting, stamping, calling the next person and paying the bills in the evening.
 
-The AI opens every document itself. It can choose several at once, and they stay on the desk until the person leaves. The rulebook lies there all day. If it does nothing for a while, it has to choose something. It can approve or deny whenever it wants, and it doesn't have to give a reason for a denial. The mod never tells it whether a person is allowed in.
+The AI opens every document itself. It can choose several at once, and they stay on the desk until the person leaves. The rulebook lies there all day. If it does nothing for a while, it has to choose something. It can approve or deny whenever it wants. From day 18 the game gives a citation for a denial without a reason stamp, which only works after inspecting a discrepancy. The mod reminds the AI of that rule, but never tells it whether a person is allowed in.
 
 > **Work in progress.** Tested mostly on the first days of the story.
 
@@ -60,8 +60,9 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 | `SwitchKey` | F8 | The key that switches between you and the AI. |
 | `FreeActions` | true | The AI hears what is new and acts when it wants. If it does nothing it is poked now and then, and in the end it has to choose. With false, it has to choose right away every time. |
 | `OpenDocuments` | true | The AI opens every document itself. With false the mod opens them, which costs fewer AI requests. |
-| `PokeSeconds` | 4 | About how many seconds between two pokes. Every poke can cost an AI request, so use more seconds with a free model. |
+| `PokeSeconds` | 4 | About how many seconds between two pokes. The first one after something new comes after about 2 seconds. Every poke can cost an AI request, so use more seconds with a free model. |
 | `ForceSeconds` | 20 | Seconds without an action until it has to choose. Only counts while it can act. |
+| `Hints` | false | Gives advice on how to check people, and repeats the rules for everybody who comes. Meant for smaller AIs that make many mistakes. |
 | `FastTest` | false | Runs the game about 3x too fast, for testing. |
 
 The mod connects to `ws://localhost:8000`, or to the address in the `NEURO_SDK_WS_URL` environment variable.
@@ -133,7 +134,7 @@ Start with `Tick` in `Auto.cs`: it runs every frame and calls everything else.
 | `Menu.cs` | Title screen, loading a save or starting a new story, newspaper |
 | `Story.cs` | Remembers special visitors |
 
-The AI only knows what has been on screen, from that moment on. It gets the text of a paper when the paper is opened on the desk, and hears what people say as they say it. It can open the rulebook again to check the rules. Pictures are described in words, such as "looks like a woman, about 170 cm tall" or "this photo looks different from the person". Wrong dates, names, numbers and cities it has to find itself.
+The AI only knows what has been on screen, from that moment on. It gets the text of a paper when the paper is opened on the desk, and hears what people say as they say it. It can open the rulebook again to check the rules. From day 14 the page with wanted criminals stays open at the right, and the AI hears if one of the pictures looks like the person. Pictures are described in words, such as "looks like a woman, about 170 cm tall" or "this photo looks different from the person". Wrong dates, names, numbers and cities it has to find itself.
 
 ## License
 

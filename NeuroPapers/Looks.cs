@@ -38,6 +38,9 @@ static class Looks
             };
         }
         if (value != "(picture)") return null;
+        // Only says something if somebody on the wanted list has the same face. Whether that means anything is up to her.
+        if (paper == "Bulletin" && fact.StartsWith("Criminal"))
+            return Wanted(boothEnv, path) == face.spec.toString() ? "(picture, this looks like the person in front of you)" : null;
         if (paper == "Photo") return fact switch
         {
             "HeadFront" => $"(picture: the head of the person in front of you, looks like {Sex(face.spec.male)})",
@@ -57,6 +60,11 @@ static class Looks
         };
         return null;
     }
+
+    // The face in one of the pictures on the wanted list. Its value is the number of the criminal.
+    static string? Wanted(BoothEnv boothEnv, string path) =>
+        boothEnv.day?.criminals is { } criminals && int.TryParse(boothEnv.getFactValueText(path, ""), out var number) && number >= 0 && number < criminals.length
+            ? criminals.__get(number)?.TryCast<Criminal>()?.faceSpec?.toString() : null;
 
     static string Sex(bool male) => male ? "a man" : "a woman";
 
