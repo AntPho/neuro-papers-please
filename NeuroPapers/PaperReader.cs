@@ -137,23 +137,11 @@ class PaperReader
         return null;
     }
 
-    // The drag that brings one paper back to its place at the left. If something lies on top of it, that is moved first.
-    DeskItemDrag? PutAway(play.day.booth.Paper old)
-    {
-        var item = old.deskItem;
-        if (env.getDeskItemExposureDrag(item) is { } expose) return expose;
-        var spot = env.getDeskItemParkingSpot(item, null!);
-        if (spot == null) return null;
-        var rect = Reflect.field(spot, "rect").Cast<app.vis.Rect>();
-        var placement = Reflect.field(spot, "placement").Cast<data.DeskItemPlacement>();
-        return DeskItemDrag.drag(item, placement, new app.vis.PointData(rect.x + rect.w / 2, rect.y + rect.h / 2));
-    }
-
     // Puts the paper on its place on the desk. Returns true if that isn't possible.
     bool Open(play.day.booth.Paper paper)
     {
         // First put away what is lying around, so there is room.
-        var tidy = dragged > 0 || tidied >= 8 ? null : !aside ? env.getNextDeskItemCleanupDrag() : Auto.InTheWay(Id) is { } old ? PutAway(old) : null;
+        var tidy = dragged > 0 || tidied >= 8 ? null : !aside ? Auto.Tidy(Id) : Auto.InTheWay(Id) is { } old ? Mover.Drag(env, old) : null;
         if (tidy != null)
         {
             tidied++;

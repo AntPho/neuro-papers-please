@@ -45,9 +45,13 @@ static class Neuro
     // What each action does, in words. Neuro reads these when she chooses.
     static readonly Dictionary<string, string> Descriptions = new()
     {
-        ["approve"] = "Stamp APPROVED, hand the papers back and let the traveller in. First write down what you compared, " +
-            "then say if anything is wrong.",
-        ["deny"] = "Stamp DENIED, hand the papers back and turn the traveller away. You can write down why.",
+        ["approve"] = "Stamp APPROVED. First write down what you compared, then say if anything is wrong. " +
+            "The papers stay on your desk until you use return_documents.",
+        ["deny"] = "Stamp DENIED. This can't be undone, so inspect first if you aren't sure. The papers stay on your desk until you use return_documents.",
+        ["stamp_reason"] = "Put the REASON FOR DENIAL stamp next to the DENIED stamp. You get it by inspecting what is wrong.",
+        ["return_documents"] = "Hand all papers back, so the traveller leaves.",
+        ["hang_up"] = "Hang one of your own things on the wall of your booth.",
+        ["take_down"] = "Take something off the wall of your booth",
         ["inspect"] = "Highlight something that looks wrong in inspect mode. Then you choose what to compare it with. " +
             "If the two contradict each other, the traveller is questioned.",
         ["compare_with"] = "Highlight the second thing, to compare it with the first.",
@@ -73,7 +77,10 @@ static class Neuro
     // From day 18 a denial needs a second stamp. The bulletin only says so on that day.
     public static volatile bool ReasonNeeded;
     public const string ReasonRule = "Every denial needs a REASON FOR DENIAL stamp, or you get a citation. That stamp becomes " +
-        "available after you match a discrepancy with inspect, and is then used by itself.";
+        "available after you match a discrepancy with inspect. Put it on with stamp_reason, before you give the papers back.";
+    // Set by Auto.cs with every question: a denial still needs that stamp, and whether it can be used now.
+    public static volatile bool ReasonMissing, ReasonReady;
+    static bool warned;  // she has heard that the reason is missing, so now it is her choice
     static volatile string[] allowed = System.Array.Empty<string>();         // actions in the current force
     static volatile Dictionary<string, int> bills = new();            // what "end_day" accepts, with the costs
     static volatile int money;  // what she can spend in the evening
@@ -275,15 +282,6 @@ static class Neuro
                         required = new[] { "compared", "result" }
                     }
                 },
-                // deny: a reason if she wants, so nothing is "required"
-                "deny" => new {
-                    name,
-                    description = Describe(name),
-                    schema = new {
-                        type = "object",
-                        properties = new { reason = new { type = "string" } }
-                    }
-                },
                 // end_day: a list with any number of bills
                 "end_day" => new {
                     name,
@@ -382,7 +380,20 @@ static class Neuro
                 adjusted = null;
                 // Actions with something to fill in: check that too. "ref" lets the function change our command.
                 if (waiting && error == null && name == "approve") error = ParseApprove(data);
-                if (waiting && error == null && name == "deny") LogReason(data);
+                if (waiting && error == null && name == "deny") warned = false;
+                if (waiting && error == null && name == "stamp_reason" && !ReasonReady)
+                {
+                    error = "The REASON FOR DENIAL stamp isn't there yet. Find the reason first: inspect what is wrong.";
+                    // There is little to inspect while the papers are still closed
+                    var closed = allowed.Where(a => a.StartsWith(Open)).Select(a => a[Open.Length..].Replace('_', ' ')).ToArray();
+                    if (closed.Length > 0) error += $" You haven't opened these yet: {string.Join(", ", closed)}.";
+                }
+                if (waiting && error == null && name == "return_documents" && ReasonMissing && !warned)
+                {
+                    warned = true;
+                    error = "The denial has no reason stamp yet, and that gets you a citation. " + (ReasonReady ? "Use stamp_reason first"
+                        : "Inspect what is wrong to get the stamp") + ", or choose return_documents again to give the papers back anyway.";
+                }
                 if (waiting && error == null && name == "end_day") error = ParsePay(data, ref command);
                 if (waiting && error == null && choices.TryGetValue(name ?? "", out var settings))
                     error = ParseChoice(data, settings, ref command);
@@ -432,13 +443,6 @@ static class Neuro
             return allowed.Contains("deny") ? "You say that something is wrong. Deny, or approve if nothing is wrong after all." : null;
         }
         catch (Exception) { return null; }
-    }
-
-    // Denying is always possible, like for a player. The reason is only for the log.
-    static void LogReason(JsonElement data)
-    {
-        try { Plugin.Logger.LogInfo($"DENY {data.GetProperty("data").GetString()}"); }
-        catch (Exception) { }  // no reason given
     }
 
     // Reads what was picked for "give" or "shoot". Returns an error message, or null if it is fine.

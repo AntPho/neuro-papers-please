@@ -120,7 +120,7 @@ static class Desk
             if (!string.IsNullOrEmpty(paper.def.nation) && !opensWithCountry) notes.Add($"country on the cover: {CountryOf(paper)}");
             if (paper.deskItem.get_isInFiler()) notes.Add("in the confiscation drawer");
             else if (paper.def.stampable)
-                notes.Add(id == "Passport" ? "has room for your visa stamp" : "blank visa slip to stamp, for denials only");
+                notes.Add(id == "Passport" ? "has room for your visa stamp" : id.StartsWith("SeizureSlip") ? "slip to stamp instead of the confiscated passport" : "blank visa slip to stamp, for denials only");
             if (notes.Count > 0) text.AppendLine($"## {id}\n- {string.Join("\n- ", notes)}");
             var (opened, closed) = (false, false);  // are there pages with text that she has seen, and that she hasn't?
             // Go through the pages...
@@ -135,8 +135,10 @@ static class Desk
                 var print = Repeat(id, paper.def.pages.__get(p).TryCast<data.Page>()!.id);
                 if (print) text.AppendLine($"## {Title(paper, p)}{about}");
                 if (opensWithCountry) AddLine(Country, CountryOf(paper));
-                foreach (var (path, value) in lines)
+                foreach (var (name, value) in lines)
                 {
+                    // The drawer is closed, so nothing in there can be selected
+                    var path = paper.deskItem.get_isInFiler() ? null : name;
                     // What is in the drawer belongs to somebody else
                     var look = paper.deskItem.get_isInFiler() ? null : Looks.Picture(boothEnv, path, value);
                     // A seal that isn't there can't be selected, so then the paper itself is compared with the rule

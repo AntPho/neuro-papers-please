@@ -57,9 +57,14 @@ static class Auto
     static bool pending;                           // Neuro is deciding
     static string askedAbout = "";                 // what she could do when asked
     static long leavingUntil;                      // detained: give the guards time to come
-    static bool returning;                         // stamped: handing the papers back one by one
-    static bool stamped;                           // done with this traveller, unless there is more to stamp
+    static bool returning;                         // she chose return_documents: handing the papers back one by one
+    static bool stamped;                           // approved or denied, unless there is more to stamp
+    static bool handedBack;                        // stamped, and the papers have been given back
+    static bool justReasoned;                      // ...and that has only just been done
+    static bool reasoned;                          // the reason stamp is on it too
+    static string verdict = "", stampedId = "";    // APPROVED or DENIED, and on which paper
     static long handDeadline, nextWatch, nextAlarm;
+    static Mover? mover;                           // set while putting something in its place
     static PaperReader? reader;                    // set while looking at all sides of an item
     static int failedReads;                        // how often a paper couldn't be put on the desk
     static bool askAfterReading;                   // reading for a traveller, not for the start of the day
@@ -77,7 +82,6 @@ static class Auto
     static long cameBack;                          // when she returned something to this person
     static bool wantedOut;                         // the wanted list has been put back on the desk, don't keep trying
     static bool wantedMoved;                       // inspecting it has moved it to another place
-    static bool bookBack;                          // the rulebook has been put back on the desk, don't keep trying
     static bool poisonUsed;                        // tried on this traveller
     static bool remarkable;                        // this visitor is worth remembering
     static bool special;                           // one of the game's scripted travellers, some have a story to tell
@@ -119,14 +123,14 @@ static class Auto
     internal static void NewTraveller()
     {
         FinishVisitor();
-        returning = stamped = remarkable = special = poisonUsed = false;
+        returning = stamped = handedBack = justReasoned = reasoned = remarkable = special = poisonUsed = false;
         failedReads = 0;
         // What the last traveller left here. Not on the first one of the day: then it can come from home or the ministry.
         if (someoneToday)
             foreach (var left in Papers().Where(p => !IsTheirs(p) && !before.Contains(p.idWithIndex))) origin[left.idWithIndex] = env!.getDayId();
         someoneToday = true;
         cameBack = 0;
-        wantedOut = wantedMoved = bookBack = false;
+        wantedOut = wantedMoved = false;
         // The next traveller's note or photo is a new one, but what she keeps stays known
         before = Papers().Select(p => p.idWithIndex).ToHashSet();
         var mine = Papers().Where(p => !IsTheirs(p)).Select(p => Kind(p.idWithIndex)).ToHashSet();
@@ -329,7 +333,7 @@ static class Auto
             if (!Menu.InDay(game))
             {
                 // The day has just ended while we were still busy: drop everything.
-                if (hand != null || inspector != null || reader != null || bomb != null || shooter != null || asking || calling || pending || alarm)
+                if (hand != null || inspector != null || reader != null || mover != null || bomb != null || shooter != null || asking || calling || pending || alarm)
                 {
                     Plugin.Logger.LogInfo($"DAY ended{(ticking ? ", the bomb exploded" : "")}");
                     Happened("The working day is over.");
@@ -359,7 +363,7 @@ static class Auto
             {
                 // Neuro has answered: start doing it.
                 // She can pick a document while we still do something else, so finish that first.
-                if (Bootstrap != null && reader == null && inspector == null && bomb == null && Decisions.TryDequeue(out var command))
+                if (Bootstrap != null && reader == null && mover == null && inspector == null && bomb == null && Decisions.TryDequeue(out var command))
                 {
                     calling = pending = false;
                     offered = "";
@@ -374,11 +378,22 @@ static class Auto
                         Story.Did(command.Name == "cut_wires" ? $"cut the wires: {string.Join(", ", command.Wires!)}" : "unscrewed the bomb");
                         bomb = new Bomb(env!, input!, command.Wires);
                     }
+                    else if (command.Name == "return_documents")
+                    {
+                        returning = handedBack = true;
+                        quietSince = Environment.TickCount64;
+                    }
+                    else if (command.Name is "hang_up" or "take_down")
+                    {
+                        mover = new Mover(env!, input!, command.First!, command.Name == "hang_up" ? Mover.Where.Wall : Mover.Where.Counter);
+                        AskAgain(0.3);
+                    }
                     else Begin(command);  // stamp, search, detain...
                 }
                 // No new answer: carry on with whatever we were doing. Only one of these runs per frame.
                 else if (inspector != null) Inspect(ref current);  // comparing two facts
                 else if (reader != null) Read(ref current);  // turning pages
+                else if (mover != null) Move(ref current);  // putting something in its place
                 else if (bomb != null) Defuse(ref current);  // screws and wires
                 else if (asking && AlsoOpen.TryDequeue(out var also) && StartInput(current)) OpenDocument(also);  // she chose more than one
                 else if (returning) ReturnPapers();  // giving the papers back
@@ -400,6 +415,9 @@ static class Auto
             if (timedOut || hand.isDone() && !input.get_running())
             {
                 hand = null;
+                // The reason stamp needs the passport high up. Put it back where it was, for the next step.
+                if (justReasoned && !env!.get_hasCarousel()) mover = new Mover(env, input!, stampedId, Mover.Where.Back);
+                justReasoned = false;
                 if (timedOut) returning = false;
                 if (!returning) AskAgain();
                 quietSince = Environment.TickCount64;
@@ -651,6 +669,25 @@ static class Auto
         return papers;
     }
 
+    // Takes the next thing off the desk. Null if there is nothing to put away.
+    internal static DeskItemDrag? Tidy(string except = "")
+    {
+        if (env!.get_hasCarousel()) return env.getNextDeskItemCleanupDrag();  // small windows have no desk
+        return Papers().Where(p => p.deskItem.get_isOnDesk() && !IsOnWall(p) && p.idWithIndex != except)
+            .Select(p => Mover.Drag(env, p)).FirstOrDefault(d => d != null);
+    }
+
+    // Runs every frame until the mover (Mover.cs) is finished.
+    static void Move(ref app.ent.Input current)
+    {
+        if (!input!.get_running() && mover!.Step())
+        {
+            mover = null;
+            return;
+        }
+        StepInput(ref current);
+    }
+
     // The items this person would take, except their own papers as long as those need a stamp
     static List<play.day.booth.Paper> HandOver()
     {
@@ -706,7 +743,7 @@ static class Auto
     // instead of turning the page.
     const double WantedPlace = 0.86;
     // And after that, a bit over the edge: then the faces are still visible with an entry permit on the desk.
-    const double WantedEnd = 262;
+    const double WantedEnd = 306;
 
     // For example open_entry_permit for EntryPermit
     static string OpenName(string id) => Neuro.Open + string.Concat(id.Select((c, i) =>
@@ -740,17 +777,16 @@ static class Auto
         };
     }
 
-    // Something that has to be put away before the first document is opened, such as the bulletin. The rulebook stays.
+    // Something that has to be put away before the first document is opened, such as the bulletin or the rulebook.
     internal static play.day.booth.Paper? InTheWay(string except)
     {
         var wanted = WantedPage();  // then the bulletin stays too
-        var onDesk = Papers().Where(p => p.deskItem.get_isOnDesk() && !IsOnWall(p) && p.idWithIndex != "Rules" &&
-            !(wanted && p.idWithIndex == "Bulletin") && p.idWithIndex != except).ToList();
+        var onDesk = Papers().Where(p => p.deskItem.get_isOnDesk() && !IsOnWall(p) &&
+            !(except == "Bulletin" && p.idWithIndex == "Rules") && !(wanted && p.idWithIndex == "Bulletin") && p.idWithIndex != except).ToList();
         return onDesk.Any(IsTheirs) ? null : onDesk.FirstOrDefault();
     }
 
-    // Whether the rulebook is open on the desk. It stays there all day.
-    static bool BookOut() => IsOut("Rules");
+    // Whether a paper is open on the desk.
     static bool IsOut(string id) => env!.get_booth().autoFindPaper(id)?.deskItem.get_isOnDesk() == true;
 
     // The next paper that is opened without asking her. The passport goes first.
@@ -853,7 +889,7 @@ static class Auto
     }
 
     // Plaques and drawings on the wall can be seen all the time.
-    static bool IsOnWall(play.day.booth.Paper paper) => paper.deskItem.placement?.getTag() == "MOUNT";
+    internal static bool IsOnWall(play.day.booth.Paper paper) => paper.deskItem.placement?.getTag() == "MOUNT";
 
     // The text is part of it, so a rulebook page with a new rule counts as a new page.
     static string PageKey(play.day.booth.Paper paper, int page, string text) => $"{Kind(paper.idWithIndex)}/{page}/{text}";
@@ -884,6 +920,10 @@ static class Auto
                     Plugin.Logger.LogWarning($"READ {reader.Id}: page {page} wasn't shown");
                 }
             // Something special, such as a note with two sides
+            // Her own things don't stay on the desk, where they cover the papers. A plaque goes to the wall.
+            if (!env!.get_hasCarousel() && reader.Id is not ("Rules" or "Bulletin") && reader.Opened &&
+                Papers().Any(p => p.idWithIndex == reader.Id && !IsTheirs(p)))
+                mover = new Mover(env, input, reader.Id, Mover.Where.Away);
             if (reader.Turned && !reader.Id.StartsWith("Photo") && !before.Contains(reader.Id)) remarkable = true;
             reader = null;
             if (askAfterReading) AskAgain(0.3);  // otherwise Brief() goes on
@@ -983,10 +1023,13 @@ static class Auto
             Plugin.Logger.LogInfo($"INSPECT {inspector.Result}");
             findings.Add(inspector);
             recap = true;
-            bookBack = wantedOut = false;  // they may have been moved away
+            wantedOut = false;  // it may have been moved away
             wantedMoved = inspector.First.StartsWith("Bulletin/") || inspector.Second.StartsWith("Bulletin/");
             if (inspector.Failed) unusable.UnionWith(new[] { inspector.First, inspector.Second });  // don't try these again
             var talks = inspector.Discrepancy;  // they are questioned about it
+            // The rulebook goes back into its slot, so it doesn't cover the papers
+            if (!env!.get_hasCarousel() && (inspector.First.StartsWith("Rules/") || inspector.Second.StartsWith("Rules/")))
+                mover = new Mover(env, input, "Rules", Mover.Where.Away);
             inspector = null;
             AskAgain(talks ? 1 : 0.3); // the answers may have changed things, so look again
             return;
@@ -1082,14 +1125,7 @@ static class Auto
         briefing = false;  // someone came before the rulebook was finished: it is read below
         // There are only 60 seconds for the bomb, so nothing else matters now.
         if (AskAboutBomb(booth)) return;
-        // The rulebook belongs on the desk. The auto-player moves it away if it covers something that has to be clicked.
-        if (!bookBack && !env.get_hasCarousel() && booth.autoFindPaper("Rules") != null && !BookOut() && StartInput(current))
-        {
-            bookBack = askAfterReading = true;
-            reader = new PaperReader(env, input!, "Rules", 300, aside: true) { Place = 0 };
-            return;
-        }
-        // The same for the page with wanted criminals, so she and the viewers can always compare the faces.
+        // The page with wanted criminals belongs on the desk, so she and the viewers can always compare the faces.
         if (!wantedOut && WantedPage() && (wantedMoved || !IsOut("Bulletin")) && StartInput(current))
         {
             wantedOut = askAfterReading = true;
@@ -1107,7 +1143,7 @@ static class Auto
         }
         // What is on the desk?
         var toStamp = env.getNextStampableDeskItem();
-        if (toStamp != null) stamped = false;
+        if (toStamp != null) stamped = handedBack = false;
         var passport = env.findDeskItemWithId("Passport");
         var hasPassport = passport != null && !passport.get_isInFiler();
         // Visitors who come to talk, and travellers with a story of their own
@@ -1163,7 +1199,9 @@ static class Auto
         var canStamp = toStamp != null;
         var canInspect = env.canInspect();
         var actions = new List<string>();
-        if (canStamp && hasPassport) actions.Add("approve");
+        // A confiscated passport is replaced by a slip that can get both stamps
+        var confiscated = toStamp?.idWithIndex.StartsWith("SeizureSlip") == true;
+        if (canStamp && (hasPassport || confiscated)) actions.Add("approve");
         if (canStamp) actions.Add("deny");
         actions.AddRange(closed.Keys);
         if (hasPassport && booth.filer != null && passport!.get_canConfiscate()) actions.Add("confiscate_passport");
@@ -1172,8 +1210,32 @@ static class Auto
         actions.AddRange(Buttons().Select(b => b.Name));
         // Items she can hand over: what this person gave her, and what she had already.
         var items = HandOver().Select(i => i.idWithIndex).ToList();
+        // Stamped, but the papers are still here. She can look further, stamp a reason, or give everything back.
+        var deciding = stamped && !handedBack && Papers().Any(p => IsTheirs(p) && CanGive(p));
+        if (deciding) items.RemoveAll(i => Papers().Any(p => p.idWithIndex == i && IsTheirs(p)));  // return_documents does those
         var toReturn = items.Where(i => !before.Contains(i)).ToArray();
         var toGive = items.Except(toReturn).ToArray();
+        Neuro.ReasonMissing = false;
+        Neuro.ReasonReady = !reasoned && (canStamp || deciding) && env.getStampBar()?.TryCast<play.day.booth.StampBar>()?.reasonStampEnabled == true;
+        if (deciding)
+        {
+            var needsReason = verdict == "DENIED" && Neuro.ReasonNeeded && !reasoned;
+            Neuro.ReasonMissing = needsReason;
+            Plugin.Logger.LogInfo($"STAMPED {verdict} {stampedId}, needs a reason: {needsReason}, reason stamp there: {Neuro.ReasonReady}");
+            state += $"## You have stamped their papers\n- {stampedId}: stamped {verdict}{(reasoned ? ", with a reason" : "")}. It is still on your desk.\n" +
+                (!needsReason ? "" : Neuro.ReasonReady ? "- The REASON FOR DENIAL stamp is available now.\n"
+                    : "- There is no REASON FOR DENIAL stamp yet. Inspect what is wrong to get it.\n");
+            // She can change her mind, but only like this: with both stamps on it, the game counts it as denied
+            if (verdict == "APPROVED") actions.Add("deny");
+            actions.Add("return_documents");
+        }
+        // The boss only wants his plaques on the wall, so everything else is her choice
+        var canHang = Papers().Where(p => !Mover.IsPlaque(p) && !IsTheirs(p) && p.deskItem.get_canHangOnWall() && !p.deskItem.get_isHidden()).ToList();
+        var toHang = canHang.Where(p => !IsOnWall(p)).Select(p => p.idWithIndex).ToArray();
+        var toTake = canHang.Where(IsOnWall).Select(p => p.idWithIndex).ToArray();
+        if (env.get_hasCarousel()) toHang = toTake = System.Array.Empty<string>();
+        if (toHang.Length > 0) actions.Add("hang_up");
+        if (toTake.Length > 0) actions.Add("take_down");
         // They have everything back, so they are about to leave. Don't ask for her own things in that moment.
         if (cameBack != 0 && toReturn.Length == 0 && !canStamp && Environment.TickCount64 - cameBack < Ms(12_000))
         {
@@ -1188,21 +1250,21 @@ static class Auto
                 string.Concat(toReturn.Select(i => $"- {i}, which they gave you\n")) + string.Concat(toGive.Select(i =>
                     $"- {i}, which is yours{(origin.TryGetValue(i, out var day) ? $". You got it from somebody at your booth on day {day}" : "")}\n")) +
                 // People without papers to stamp stay at the counter until they get something
-                (canStamp ? "" : toReturn.Length > 0 ? "They wait at your booth until they have back what they gave you, and nobody else can come until they leave.\n"
+                (canStamp || deciding ? "" : toReturn.Length > 0 ? "They wait at your booth until they have back what they gave you, and nobody else can come until they leave.\n"
                     : "They are waiting at your booth, and nobody else can come until they leave.\n") +
                 (toReturn.Length > 0 && toGive.Length > 0 ? "They don't need your own things to leave. It is up to you whether you give those.\n" : "") +
                 // Only after it went wrong once: then she knows it, like a player would
                 (Story.Lesson is { } lesson && toGive.Any(i => i.StartsWith("Ezic")) ? $"- You remember from an earlier try: {lesson}\n" : "");
         // Facts she can compare. The name is what Neuro sees, the Command is what we do.
         var comparisons = new Dictionary<string, Command>();
-        if (canInspect && !stamped)
+        if (canInspect && (!stamped || deciding))
         {
             comparisons = Desk.Comparisons(env, real);
             foreach (var done in compared) comparisons.Remove(done);  // already done
 
             // With nothing to stamp, the only way on is to point out that the passport is
             // missing: the empty counter against the passport rule
-            if (!canStamp && !hasPassport)
+            if (!canStamp && !hasPassport && !deciding)
             {
                 var missing = comparisons.Where(c =>
                     (c.Value.First is "Booth/Counter" or "Rules/RuleNeedPassport") &&
@@ -1215,7 +1277,9 @@ static class Auto
                 Papers().FirstOrDefault(p => p.def.id == "Passport")?.def.nation, Desk.Purposes(env, facts));
         }
         if (comparisons.Count > 0) actions.Add("inspect");
-        if (stamped && actions.Count > 0) state += "## You have stamped their papers, but they are still here\n";
+        // Always there, also when it can't be used yet: then Neuro.cs tells her to find the reason first
+        if (Neuro.ReasonNeeded && !reasoned && (canStamp || deciding || comparisons.Count > 0)) actions.Add("stamp_reason");
+        if (stamped && !deciding && actions.Count > 0) state += "## You have stamped their papers, but they are still here\n";
         if (actions.Count == 0) // nothing to do yet, look again in a while
         {
             asking = true;
@@ -1258,7 +1322,9 @@ static class Auto
                 "If you want to give it, do that before you stamp. " : "") +
             (Settings.Hints && foundDiscrepancy && canStamp ? "You found a discrepancy: the ministry expects you to deny the traveller " +
                 "unless it was cleared up, and fines you for mistakes. " : "") +
-            (canStamp && !hasPassport ? "There is no passport to stamp, only a visa slip: deny the traveller with it. "
+            (deciding ? "You have stamped their papers. If you are done, give everything back with return_documents. "
+                : confiscated ? "The passport is in the drawer, so your stamp goes on the slip that replaces it. "
+                : canStamp && !hasPassport ? "There is no passport to stamp, only a visa slip: deny the traveller with it. "
                 : comparisons.Count > 0 && !hasPassport ? "There is no passport to stamp, so inspect what is missing. " : "") +
             (Settings.Hints && closed.Count > 0 ? $"You haven't opened these documents yet: {string.Join(", ", closed.Values)}. You can open the ones that you want to read. " : "");
         var query = daily + personal;
@@ -1277,6 +1343,8 @@ static class Auto
         {
             ["return_item"] = new() { ["item"] = toReturn },
             ["give"] = new() { ["item"] = toGive },
+            ["hang_up"] = new() { ["item"] = toHang },
+            ["take_down"] = new() { ["item"] = toTake },
             ["inspect"] = new() { ["fact"] = pairs.SelectMany(p => new[] { p.First!, p.Second! }).Distinct().OrderBy(f => f).ToArray() }
         }, news: news);
     }
@@ -1361,6 +1429,14 @@ static class Auto
                 return;
             }
 
+            // What the last visitor left here, such as a plaque or a note: look at it now, before new papers cover the desk
+            if (!clicked && Papers().FirstOrDefault(p => !IsTheirs(p) && IsUnread(p)) is { } left)
+            {
+                askAfterReading = false;  // go on calling after it
+                reader = new PaperReader(env, input, left.idWithIndex, aside: true);
+                return;
+            }
+
             // Scroll the megaphone into view first if it is off screen
             var drag = env.getNextOuterBoothExposeDrag();
             // Drag the outside view, or click the megaphone. null! = "nothing, and that is fine here".
@@ -1427,17 +1503,27 @@ static class Auto
     {
         var action = command.Name;
         var player = NewHand();
-        returning = stamped = action is "approve" or "deny";  // after a stamp the papers go back
-        Story.Did(action == "give" ? $"gave {command.First}" : action == "return_item" ? $"returned {command.First}" : action);  // remember it
+        if (action != "stamp_reason") Story.Did(action == "give" ? $"gave {command.First}" : action == "return_item" ? $"returned {command.First}" : action);  // remember it
         switch (action)
         {
             case "approve":
             case "deny":
-                // Stamps whatever needs it: the passport, or the visa slip if there is none.
-                // Use the game's own DENIED object, or it skips the reason stamp on later days.
-                player.steps.push(AutoStepTraveler.StampAllPossible(
+                // The passport, or the visa slip if there is none. Only this one stamp: the game's own routine for
+                // everything (StampAllPossible) also wants the reason stamp, which may not be there yet.
+                var next = env!.getNextStampableDeskItem()?.idWithIndex ?? stampedId;
+                reasoned &= next == stampedId;  // she may have stamped the reason first
+                stampedId = next;
+                stamped = true;
+                handedBack = false;
+                verdict = action == "approve" ? "APPROVED" : "DENIED";
+                player.steps.push(AutoStepTraveler.StampSequence(stampedId,
                     action == "approve" ? data.StampApprovalKind.APPROVED : data.StampApprovalKind.DENIED));
-                break; // then ReturnPapers
+                break; // the papers stay until she chooses return_documents
+            case "stamp_reason":
+                reasoned = justReasoned = true;
+                if (!stamped) stampedId = env!.getNextStampableDeskItem()?.idWithIndex ?? stampedId;
+                player.steps.push(AutoStepTraveler.StampSequence(stampedId, data.StampApprovalKind.REASONED));
+                break;
             case "give":
             case "return_item":
                 if (action == "give" && command.First!.StartsWith("Ezic")) gaveEzic = command.First;
@@ -1476,6 +1562,7 @@ static class Auto
         hand = null;
         inspector = null;
         reader = null;
+        mover = null;
         AlsoOpen.Clear();
         shooter = null;
         bomb = null;
@@ -1524,6 +1611,29 @@ static class NoRoutePatch
     {
         __result = null!;
         return false;  // false = don't run the game's own version
+    }
+}
+
+// The auto-player puts every stamp in the middle of the visa. Then the reason stamp covers the DENIED stamp. So for the
+// reason stamp we work out ourselves where to drag the passport: that one goes lower, and a bit more to the left.
+[HarmonyPatch(typeof(AutoEnv), "getDeskItemDragUnderStamp")]
+static class ReasonStampPatch
+{
+    const double Left = 50, Down = 69;  // where the middle of the stamp goes on the passport. The middle of the visa is 65, 39.
+    const double Low = 5;  // the ink comes out this far above the bottom of the stamp
+
+    static bool Prefix(AutoEnv __instance, play.day.booth.DeskItem __0, data.StampApprovalKind __1, ref DeskItemDrag __result)
+    {
+        // Only on something as big as a passport. There is no room for two stamps on a slip.
+        var size = __0.autoGetSizeForPlacement(data.DeskItemPlacement.INNER);
+        if (__1.ToString() != "REASONED" || size.y < 120 || !__0.get_isOnDesk()) return true;
+        if (__instance.getStampBar()?.TryCast<play.day.booth.StampBar>()?.autoGetOpenStampRect(__1) is not { } stamp) return true;
+        var target = new app.vis.PointData(stamp.x + stamp.w / 2 - Left + size.x / 2, stamp.y + stamp.h - Low - Down + size.y / 2);
+        var now = __0.autoUnclippedCenter();
+        // null = it lies in the right place
+        __result = System.Math.Abs(now.x - target.x) < 3 && System.Math.Abs(now.y - target.y) < 3 ? null!
+            : __instance.getDeskItemExposureDrag(__0) ?? DeskItemDrag.drag(__0, data.DeskItemPlacement.INNER, target);
+        return false;
     }
 }
 

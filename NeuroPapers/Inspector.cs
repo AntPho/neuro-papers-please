@@ -64,7 +64,7 @@ class Inspector
             case Phase.Tidy:
                 var tidy = env.carouselHasFloatingDeskItems()
                     ? env.carouselGetNextDeskItemUnfloatClick()
-                    : env.getNextDeskItemCleanupDrag();
+                    : Auto.Tidy();
                 if (tidy != null) Run(tidy);
                 else Go(Phase.Select);
                 return false;
