@@ -28,6 +28,6 @@ static class NewTravelerPatch
 {
     static void Postfix(play.day.Traveler __0)
     {
-        if (__0 != null) Auto.NewTraveller();
+        if (__0 != null) Auto.NewTraveller(__0);
     }
 }

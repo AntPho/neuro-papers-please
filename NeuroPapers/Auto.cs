@@ -117,13 +117,29 @@ static class Auto
     // Lets Story.cs remember the last visitor, if they were worth it. Special people only count when they
     // said at least 5 things.
     static void FinishVisitor() =>
-        Story.Finish(said, remarkable || special && said.Count(s => s.StartsWith("Them: ")) >= 5);
+        Story.Finish(Remembered(), remarkable || special && said.Count(s => !s.StartsWith("You: ")) >= 5);
+
+    // The conversation for her memory. The visitor has the last known name in all of it, and it isn't repeated for every line.
+    static List<string> Remembered()
+    {
+        var lines = new List<string>();
+        var before = "";
+        foreach (var line in said)
+        {
+            var name = line.StartsWith("You: ") ? "You" : People.Name;
+            var text = line[(line.IndexOf(": ") + 2)..];
+            lines.Add(name == before ? text : $"{name}: {text}");
+            before = name;
+        }
+        return lines;
+    }
 
     // Forgets everything about the last traveller. Called by NewTravelerPatch (in Plugin.cs) when the
     // game brings in a new one.
-    internal static void NewTraveller()
+    internal static void NewTraveller(play.day.Traveler traveler)
     {
         FinishVisitor();
+        People.New(traveler);
         returning = stamped = handedBack = justReasoned = reasoned = remarkable = special = poisonUsed = false;
         failedReads = 0;
         // What the last traveller left here. Not on the first one of the day: then it can come from home or the ministry.
@@ -147,7 +163,7 @@ static class Auto
         Neuro.SetBook(true);
         told.Clear();
         introduced = recap = false;
-        Happened("A new person walks up to your booth.");
+        Happened($"{(People.IsKnown ? People.Name : "A new person")} walks up to your booth.");
         // From here on: first wait for the papers (asking), then ask Neuro.
         calling = sawWorking = pending = false;
         asking = true;
@@ -199,8 +215,9 @@ static class Auto
         // <br> and \n are line breaks. Put everything on one line.
         text = text.Replace("<br>", " ").Replace("\n", " ").Trim();
         if (text == "") return;
-        said.Add((left ? "You: " : "Them: ") + text);
+        said.Add($"{(left ? "You" : People.Name)}: {text}");
         Happened(said[^1]);  // [^1] = the last one
+        if (!left) People.Said(text);
         Plugin.Logger.LogInfo($"SAID {(left ? "left" : "right")}: {text}");
     }
 
@@ -953,6 +970,7 @@ static class Auto
         var message = Desk.Read(env!, paper, paper.pageIndex);
         Plugin.Logger.LogInfo($"SHOWN {message}");
         Neuro.Tell(message, silent: true);
+        if (IsTheirs(paper)) People.Showed(message);
         // What somebody gave her belongs to the memory of that visitor
         if (!IsTheirs(paper) && !before.Contains(paper.idWithIndex) && Desk.Printed(paper, paper.pageIndex) is { } print) Story.Note(paper.idWithIndex, print);
         // Papers that don't leave with the traveller, such as the rulebook, she knows all day

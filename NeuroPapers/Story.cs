@@ -65,6 +65,9 @@ static class Story
     // Remembers what Neuro did with this visitor, such as "approve" or "gave ...".
     public static void Did(string text) => done.Add(text);
 
+    // Whether she has given something to this visitor.
+    public static bool Gave => done.Any(d => d.StartsWith("gave"));
+
     // The day is over and the bills are paid.
     public static void Evening(string text) => last = $"[You: {text}]";
 
