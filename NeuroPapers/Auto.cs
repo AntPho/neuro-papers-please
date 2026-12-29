@@ -213,6 +213,7 @@ static class Auto
         Happened(what);
     }
     static string lastOutside = "";
+    internal static bool Bomber;  // the alarm for somebody with a bomb, see Outside.cs. The day always ends after it
     static long outsideUntil, alarmUntil;  // alarmUntil: the attack is not over before this time
 
     // Tells Neuro right away what happens in the booth, so she can follow it live. The questions still
@@ -512,7 +513,7 @@ static class Auto
         Story.NewDay(env.getDayId());  // Story.cs forgets what it knew of this day and later ones
         Plugin.Logger.LogInfo($"DAY is number {env.getDayId()}, attack planned: {(skipped ? env.getDay()?.attack?.ToString() : "?")}");
         toldToday.Clear();
-        someoneToday = false;
+        someoneToday = Bomber = false;
         known = null;
         rulesChecked = false;
         basicsTold = false;
@@ -1018,7 +1019,7 @@ static class Auto
             nextAlarm = now + 300;
             env ??= new AutoEnv(Bootstrap!, null!);
             // Ask at the first sign of it: there are only a few seconds
-            var attack = env.hasBooth() && (env.get_border().autoIsAttackUnderway() || env.canSnipe());
+            var attack = env.hasBooth() && (Bomber || env.get_border().autoIsAttackUnderway() || env.canSnipe());
             // A new attack: ask Neuro what to do.
             if (attack && !alarm)
             {
@@ -1030,7 +1031,7 @@ static class Auto
                 Decisions.Clear();
                 alarm = true;
                 // No key for any gun, so there is nothing to decide. She can only watch until it is over.
-                if (guns.Length == 0)
+                if (guns.Length == 0 || Bomber)
                 {
                     Plugin.Logger.LogInfo("ATTACK without a gun");
                     Neuro.Tell("ALARM: the border is under attack! You can only watch from your booth.");

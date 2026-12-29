@@ -32,11 +32,19 @@ static class OutsidePatches
     [HarmonyPostfix, HarmonyPatch("spawnExplosion")]
     static void Explosion() => Auto.Outside("There is an explosion!");
 
-    // The game only gives the name of the line here. This is the only one that people outside shout.
+    // Things that people outside do on their way. On days 6 and 12 somebody blows himself up between the guards. The game
+    // doesn't count that as an attack, but the siren goes and the booth is closed.
+    [HarmonyPrefix, HarmonyPatch("person_onEvent")]
+    static void Event(string __1)
+    {
+        if (__1 == "bomber-alarm") Auto.Bomber = true;
+    }
+
+    // __1 is the text in the bubble. The guards also shout OUT! at people who were denied, that isn't news.
     [HarmonyPostfix, HarmonyPatch("showPersonSpeech")]
     static void Speech(string __1)
     {
         Plugin.Logger.LogInfo($"OUTSIDE speech {__1}");
-        if (__1 == "border_bomber") Auto.Outside("Somebody outside shouts: FOR KOLECHIA!");
+        if (Auto.Bomber) Auto.Outside($"Somebody outside shouts: {__1}");
     }
 }
