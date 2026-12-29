@@ -74,9 +74,9 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
    If you are done, give everything back with return_documents.
    ```
 8. **The AI gives the papers back** with `return_documents`, and the person leaves.
-9. **A mistake** is printed as a citation.
+9. **A mistake** is printed as a citation. The message comes when it is out of the printer. The next person is called without waiting for it, so they can be there already.
    ```
-   This is printed for you: Citation. It says:
+   This is printed for you, about the person before: Citation. It says:
    - [Citation/Message] Protocol Violated. Applicant clear for entry
    - [Citation/Penalty] WARNING ISSUED - NO PENALTY
    ```

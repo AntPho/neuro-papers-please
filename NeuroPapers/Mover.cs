@@ -24,8 +24,9 @@ class Mover
     public bool Step()
     {
         if (!env.hasBooth() || Environment.TickCount64 > deadline) return true;
-        if (env.isBoothWaitingOnSomething()) return false;  // still moving
         var paper = env.get_booth().autoFindPaper(id);
+        // The booth also counts as waiting while somebody talks. A citation can be put away meanwhile.
+        if (paper != null && id.StartsWith("Citation") ? paper.deskItem.autoIsAnimating() : env.isBoothWaitingOnSomething()) return false;  // still moving
         if (paper == null || drags >= 6) return true;
         if (where == Where.Back)
         {

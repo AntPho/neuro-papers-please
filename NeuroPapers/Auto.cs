@@ -410,6 +410,11 @@ static class Auto
                 else if (bomb != null) Defuse(ref current);  // screws and wires
                 else if (asking && AlsoOpen.TryDequeue(out var also) && StartInput(current)) OpenDocument(also);  // she chose more than one
                 else if (returning) ReturnPapers();  // giving the papers back
+                else if ((asking || pending) && OldCitation() is { } old && StartInput(current))  // a free moment: tidy up
+                {
+                    citations.Remove(old);  // only one try
+                    mover = new Mover(env!, input!, old, Mover.Where.Away);
+                }
                 else if (asking) TryAsk(current);  // time to ask Neuro
                 else if (briefing) Brief(current);  // looking for the bulletin
                 else if (calling) CallNext(ref current);  // clicking the megaphone
@@ -513,6 +518,7 @@ static class Auto
         Story.NewDay(env.getDayId());  // Story.cs forgets what it knew of this day and later ones
         Plugin.Logger.LogInfo($"DAY is number {env.getDayId()}, attack planned: {(skipped ? env.getDay()?.attack?.ToString() : "?")}");
         toldToday.Clear();
+        citations.Clear();
         someoneToday = Bomber = false;
         known = null;
         rulesChecked = false;
@@ -867,6 +873,7 @@ static class Auto
     static bool IsUnread(play.day.booth.Paper paper)
     {
         var item = paper.deskItem;
+        if (paper.idWithIndex.StartsWith("Citation")) return false;  // TellCitations does those, and nothing has to wait for it
         if (paper.def.id is "Poison" /* opening it spills the powder */ or Bomb.Paper or "Transcript" /* she heard it all */) return false;
         if (item.get_isHidden() || item.get_isHiding() || item.get_isInFiler() || item.get_isGiving() || item.get_wasGiven() || IsOnWall(paper)) return false;
         return UnreadPages(paper).Count > 0 || !read.Contains(Kind(paper.idWithIndex)) && PaperReader.HasMore(env!, paper);
@@ -1151,27 +1158,32 @@ static class Auto
     static long nextPutDown;
     static HashSet<IntPtr>? known;  // the items that she has been told about, or that were here before. Null = look again
 
-    // Tells her about a citation at the moment it is printed, and not when the next person comes.
+    // Tells her about a citation as soon as it has come out of the printer. Meanwhile everything else goes on.
     static void TellCitations()
     {
         if (Environment.TickCount64 < nextCitation || env == null || !env.hasBooth()) return;
-        nextCitation = Environment.TickCount64 + 300;
+        nextCitation = Environment.TickCount64 + 100;
         foreach (var paper in Papers().Where(p => p.idWithIndex.StartsWith("Citation") && !read.Contains(Kind(p.idWithIndex))))
         {
-            if (paper.deskItem.get_isHidden() || paper.deskItem.get_isHiding()) continue;
+            if (paper.deskItem.get_isHidden() || paper.deskItem.get_isHiding() || paper.deskItem.autoIsAnimating()) continue;  // still printing
             var pages = Desk.Pages(env, paper);
             if (pages.Count == 0) continue;
             read.Add(Kind(paper.idWithIndex));
             foreach (var (page, text) in pages)
             {
                 shown.Add(PageKey(paper, page, text));
-                var message = Desk.Read(env, paper, page).Replace("You look at", "This is printed for you:");
+                var message = Desk.Read(env, paper, page).Replace("You look at", "This is printed for you, about the person before:");
                 Plugin.Logger.LogInfo($"CITATION {message}");
                 Neuro.Tell(message, silent: true);
             }
+            citations[paper.idWithIndex] = Environment.TickCount64 + Ms(2000);
         }
     }
     static long nextCitation;
+    static readonly Dictionary<string, long> citations = new();  // those on the desk, and until when people can read them
+
+    // A citation that has been on the desk long enough. It would lie under the papers, or on top of them.
+    static string? OldCitation() => citations.Where(c => Environment.TickCount64 > c.Value && IsOut(c.Key)).Select(c => c.Key).FirstOrDefault();
 
     // Asks Neuro once the traveller has stopped talking and the papers are on the counter
     static void TryAsk(app.ent.Input current)
