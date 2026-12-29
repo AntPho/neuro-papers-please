@@ -29,6 +29,7 @@ This describes version 0.2.9 with the default settings. The examples are copied 
 | [`search`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
 | [The Ezic code](#outside-the-normal-work) | The mod decodes it by itself. The action `decode_ezic_papers` is gone. | **Updated** |
 | [`hang_up`, `take_down`](#when-each-action-is-available) | If the shutter is down, the mod opens it first. No new messages. | **Updated** |
+| [Forced questions](#one-forced-question-at-a-time) | Never more than one at a time | **Updated** |
 
 ## Words used here
 
@@ -221,7 +222,7 @@ Once something new has been sent and the AI can act:
 | About 2 seconds, or 5 to 7 seconds after loud info | First poke: `[Choose your next action: approve, deny, open_passport, inspect, ...]` |
 | Every 5 to 7 seconds after that | Another poke (`PokeSeconds`, 6 by default) |
 | After 20 seconds without an action | Forced question (`ForceSeconds`) |
-| Still no answer | The question is repeated twice, after about 1 minute and 40 seconds later. Then the mod stops asking. The question to call somebody is not repeated, see [Calling people](#calling-people). |
+| Still no answer | **Updated:** two reminders as loud info, `You haven't answered yet. ...`, after about 1 minute and 40 seconds later. Before, the question itself was sent again. Then the mod stops asking. The question to call somebody is not repeated, see [Calling people](#calling-people). |
 
 - The AI can act at any time. It doesn't have to wait for a poke.
 - Every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
@@ -231,6 +232,15 @@ Once something new has been sent and the AI can act:
 - `check_rulebook` is no answer to a question, so the waiting starts again after it.
 - `compare_with`, attacks, the bomb and the evening are forced questions right away.
 - With `FreeActions = false`, there are no pokes. Every question is forced right away.
+
+### One forced question at a time
+
+**Updated:** the Neuro SDK can only handle one `actions/force` at a time, so the mod never sends a second one while another is open.
+
+- A question is done when one of its actions gets `success: true`. After `success: false` it stays open, because Neuro repeats it by herself.
+- **If something new needs an answer meanwhile,** such as an attack, its actions are available right away. The situation is sent as loud info, and the forced question follows when the old one is done.
+- **If the AI still answers the old question,** it gets `success: true` with `Too late, that isn't possible any more.`
+- **If all actions of the old question were taken away,** the mod can't see when Neuro drops it. So it waits up to 20 seconds, and then sends the new one.
 
 ## When each action is available
 
@@ -262,7 +272,7 @@ The list to pick from (the `enum` in the schema) only has what is possible at th
 
 ## When a choice is refused
 
-The answer to the action then has `success: false` and one of these messages. If the AI doesn't choose again within 8 seconds, it gets a forced question that starts with the reason.
+The answer to the action then has `success: false` and one of these messages. If the AI doesn't choose again within 8 seconds, it gets a forced question that starts with the reason. **Updated:** if a forced question is still open, it gets a poke instead.
 
 | Situation | Message |
 |---|---|
@@ -299,7 +309,7 @@ Pictures are described in words. If there is only `(picture)`, the AI has to ins
 - **Before a day:** what is printed in the newspaper: `You read the newspaper before work. It says: ...`
 - **Start of a day:** the date, the bulletin and the rulebook. If the rules changed, a list of what is new and what is gone. If the AI lost this day before, why.
 - **The first time something can be inspected that day:** a short explanation of how `inspect` works.
-- **Attack, bomb and evening:** one forced question with everything needed for it.
+- **Attack, bomb and evening:** one forced question with everything needed for it. If another one is still open, see [above](#one-forced-question-at-a-time).
 - **Bombings on days 6 and 12:** `ALARM: the border is under attack! You can only watch from your booth.` Then what the bomber shouts, such as `Somebody outside shouts: FOR KOLECHIA!`, and `There is an explosion!` There is nothing to choose.
 - **The boss on days 10, 20 and 30:** `You see your boss coming towards the booth.` On day 10 it says `an official`, because the AI hasn't met him yet. If something of its own hangs on the wall, this follows: `On your wall: SonDrawing. You can still take things off with take_down before he is here.` The AI is poked, but doesn't have to do it. It isn't told that he only wants his plaques there.
 - **The Ezic code:** **Updated:** there is no action for this anymore. Once the AI has seen both Ezic papers, the sheet of letters and the card with holes (from day 10), the mod lays them on each other as soon as the booth is empty. That happens once. The AI gets the names as info, one after the other:
