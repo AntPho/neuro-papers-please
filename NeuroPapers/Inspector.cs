@@ -23,6 +23,8 @@ class Inspector
     int pushedAway;  // how often one of them left it
     long deadline;
     long readUntil;  // keep the result on screen until then
+    long pressAt;  // when to press INTERROGATE. 0 = the button isn't there yet
+    bool leave;  // the result has been read, so inspect mode can be closed right away
 
     // The outcome. Everyone can read it, only this class can change it ("private set").
     public string Result { get; private set; }
@@ -56,7 +58,14 @@ class Inspector
             Go(Phase.Close);
             deadline = now + 10_000;
         }
-        if (env.isBoothWaitingOnSomething()) return false; // something is still moving
+        // Both are highlighted, so the result comes on screen now. The game stays busy for more than 3 seconds after that,
+        // but a player can read it and go on much sooner.
+        if (phase == Phase.Select && IsSelected())
+        {
+            readUntil = now + Auto.Ms(1500);  // it takes almost a second to appear
+            Go(Phase.Read);
+        }
+        if (phase != Phase.Read && !leave && env.isBoothWaitingOnSomething()) return false; // something is still moving
 
         switch (phase)
         {
@@ -80,7 +89,7 @@ class Inspector
                 if (drag != null) Run(drag);
                 else
                 {
-                    readUntil = now + Auto.Ms(1000);
+                    readUntil = now + Auto.Ms(500);
                     Go(Phase.Read);
                 }
                 return false;
@@ -104,11 +113,18 @@ class Inspector
                 // A discrepancy gives an INTERROGATE button: press it to question the traveller.
                 if (discrepancy && env.isInterrogateButtonVisible())
                 {
+                    if (pressAt == 0) pressAt = now + Auto.Ms(500);  // so that viewers see it too
+                    if (now < pressAt) return false;
                     Click(env.getInterrogateButtonCenter());
                     Result += " The traveller was questioned about it.";
                     Go(Phase.Close);
                 }
-                else if (now > readUntil) Go(Phase.Close); // leaves the result on screen for a moment
+                // Leaves the result on screen for a moment. The button for a discrepancy can take longer.
+                else if (now > readUntil && !(discrepancy && env.isBoothWaitingOnSomething()))
+                {
+                    leave = !discrepancy;
+                    Go(Phase.Close);
+                }
                 return false;
 
             // Step 4 (Close): press the inspect button until inspect mode is closed.
@@ -122,9 +138,18 @@ class Inspector
                     Go(Phase.Tidy);
                     return false;
                 }
+                leave = false;  // one click, and then wait until it is closed
                 Click(env.getInspectButtonCenter());
                 return false;
         }
+    }
+
+    // Whether these two are highlighted, and not something else.
+    bool IsSelected()
+    {
+        if (!env.isInspectUiOpen() || env.get_booth().inspectUi.getSelectedInspectableFactPaths() is not { length: 2 } paths) return false;
+        var now = new[] { paths.__get(0)?.ToString(), paths.__get(1)?.ToString() };
+        return now.Contains(Desk.GameName(first)) && now.Contains(Desk.GameName(second));
     }
 
     // Goes to another step.
