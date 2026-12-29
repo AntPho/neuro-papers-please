@@ -20,6 +20,16 @@ static class Desk
     // What is printed on the cover. The game writes UnitedFed, its rulebook says United Federation.
     static string CountryOf(play.day.booth.Paper paper) => paper.def.nation == "UnitedFed" ? "United Federation" : paper.def.nation;
 
+    // Which passports have to be confiscated today (from day 24, and more of them from day 28). In the rulebook this is on a
+    // page of its own, and not with the other rules. The words are from that page, so they are always right for this day.
+    static string Confiscation(AutoEnv env)
+    {
+        var day = env.getDay();
+        if (!day.hasFeature(play.day.Feature.FILER) || string.IsNullOrEmpty(day.confiscationId)) return "";
+        var rule = env.get_booth().boothEnv().run.db.factLib.getConfiscationRuleDesc(day.confiscationId);
+        return string.IsNullOrEmpty(rule) ? "" : $"- {rule} Use confiscate_passport for that, before you detain them or give the papers back.\n";
+    }
+
     // Example of the result: "## Passport" and then "- [Passport/Name] Costava, Jorji".
     // Returns the text for Neuro. Facts gets the ids that can be selected in inspect mode.
     // The transcript is apart, because she has heard everything that is on it.
@@ -64,7 +74,7 @@ static class Desk
         }
         transcript = spoken.ToString();
         // The rules come first, then the rest. Distinct = no doubles.
-        return "## Rules in effect today\n- " + string.Join("\n- ", rules.Distinct()) + "\n" + text;
+        return "## Rules in effect today\n" + Confiscation(env) + "- " + string.Join("\n- ", rules.Distinct()) + "\n" + text;
 
         // (The functions below only exist inside Describe, so they can use its variables, such as text.)
         // Adds one thing in the booth, if the game lets the player select it now.
