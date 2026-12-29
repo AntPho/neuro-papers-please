@@ -69,8 +69,12 @@ static class Neuro
         ["unscrew_bomb"] = "Take the four screws out of the bomb's cover.",
         ["cut_wires"] = "Cut the four wires of the bomb, in the order you give. A wrong order makes it explode.",
         ["confiscate_passport"] = "Put the passport in the confiscation drawer instead of giving it back.",
+        [StartDay] = "Open your booth for today and call the first person. The clock starts then.",
+        [CallNext] = "Call the next person to your booth with the megaphone. The clock goes on while nobody is here.",
         ["end_day"] = "Pay for the chosen things and go to sleep. Leave the list empty to pay for nothing."
     };
+    // For when nobody is in the booth, see Auto.CallNext().
+    public const string StartDay = "start_day", CallNext = "call_next_traveller";
     // The documents have an action each, such as open_entry_permit.
     public const string Open = "open_";
     static string Describe(string name) => name.StartsWith(Open)
@@ -139,6 +143,7 @@ static class Neuro
             allowed = actions.ToArray();
             hurry = news == null;
             canLeave = optional;
+            forcedAt = 0;
             var ask = ++asks;  // the number of this question
             refused = 0;
             forced = (state, query);
@@ -186,10 +191,15 @@ static class Neuro
             if (!Open() || canLeave) return;
             Plugin.Logger.LogInfo("ASK forced, she didn't act by herself");
         }
+        forcedAt = Environment.TickCount64;
         // ephemeral_context: she doesn't have to remember all this text after answering.
         await Send("actions/force", new { state = forced.State, query = forced.Query, ephemeral_context = true, action_names = Available });
         await KeepAsking(ask, count);
     }
+
+    static long forcedAt;  // when she got the question that she has to answer. 0 = not yet
+    // Whether she still hasn't answered this many seconds after that.
+    public static bool Ignores(int seconds) => waiting && forcedAt != 0 && Environment.TickCount64 - forcedAt > seconds * 1000;
 
     static long lastLoud;  // when she got the last message that wasn't silent. 0 = she has done something since then
     // Whether she had time to react to that.
@@ -217,6 +227,7 @@ static class Neuro
     public static async void GoOn()
     {
         if (!waiting) return;
+        forcedAt = 0;
         try { await Wait(++asks); }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
@@ -253,6 +264,7 @@ static class Neuro
         await Task.Delay(8000);
         if (canLeave || !waiting || ask != asks || count != refused) return;  // she has answered, or it isn't needed any more
         Plugin.Logger.LogInfo("ASK again, the last answer wasn't accepted");
+        if (forcedAt == 0) forcedAt = Environment.TickCount64;
         try
         {
             await Send("actions/force", new { state = forced.State, query = $"Your last choice wasn't possible: {error} Choose again. {forced.Query}",

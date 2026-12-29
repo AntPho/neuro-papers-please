@@ -45,6 +45,8 @@ static class Auto
     static bool briefing;         // new day: show the bulletin and the rulebook before calling anyone
     static long briefUntil;       // stop waiting for the bulletin at this time
     static bool calling, clicked; // waiting to call the next traveller; megaphone clicked
+    static bool askedToCall, mayCall;  // she has been asked to call them; she did, or she never answered
+    static bool dayOpened;        // the first call of the day has been made
 
     // Set while two facts are being compared in inspect mode.
     static Inspector? inspector;
@@ -165,7 +167,8 @@ static class Auto
         introduced = recap = false;
         Happened($"{(People.IsKnown ? People.Name : "A new person")} walks up to your booth.");
         // From here on: first wait for the papers (asking), then ask Neuro.
-        calling = sawWorking = pending = false;
+        if (askedToCall) Neuro.Cancel();  // an official came by himself
+        calling = sawWorking = pending = askedToCall = false;
         asking = true;
         leavingUntil = 0;
     }
@@ -313,6 +316,7 @@ static class Auto
         {
             env = new AutoEnv(Bootstrap!, null!);
             known = null;
+            dayOpened = someoneToday;
             StartCalling();
             // Nobody is here: first read what she hasn't seen today
             if (env.hasBooth() && !env.get_booth().autoIsWorking()) StartBriefing();
@@ -434,6 +438,7 @@ static class Auto
                         decoded++;
                         AskAgain(0.3);
                     }
+                    else if (command.Name is Neuro.StartDay or Neuro.CallNext) (calling, mayCall, askedToCall) = (true, true, false);
                     else Begin(command);  // stamp, search, detain...
                 }
                 // No new answer: carry on with whatever we were doing. Only one of these runs per frame.
@@ -554,7 +559,7 @@ static class Auto
         Plugin.Logger.LogInfo($"DAY is number {env.getDayId()}, attack planned: {(skipped ? env.getDay()?.attack?.ToString() : "?")}");
         toldToday.Clear();
         citations.Clear();
-        someoneToday = Bomber = false;
+        someoneToday = Bomber = dayOpened = false;
         known = null;
         decoded = 0;
         rulesChecked = false;
@@ -701,7 +706,7 @@ static class Auto
         AlsoOpen.Clear();
         if (!pending) Neuro.Cancel();  // the documents she could still open are gone
         calling = true;
-        clicked = false;
+        clicked = mayCall = askedToCall = false;
     }
 
     // From now on TryAsk() will wait until things are quiet, and then ask Neuro again.
@@ -1630,6 +1635,27 @@ static class Auto
     // There is no drawer before day 24. Small windows show it in another way.
     static bool DrawerIsOpen() => env!.get_booth().filer != null && !env.get_hasCarousel() && env.isFilerOpen();
 
+    // The booth is empty, so she can call somebody. Returns true when it is time to do it. If she never answers, we do it
+    // for her: the clock goes on. Without FreeActions she isn't asked, because that would be one more question per person.
+    static bool MayCall()
+    {
+        if (mayCall || clicked || !Settings.FreeActions) return true;
+        if (!askedToCall)
+        {
+            askedToCall = true;
+            var action = dayOpened ? Neuro.CallNext : Neuro.StartDay;
+            var news = dayOpened ? "Your booth is empty. Call the next person with call_next_traveller."
+                : "You are ready to open your booth. Nobody comes before you use start_day.";
+            Plugin.Logger.LogInfo($"ASK {action}");
+            Neuro.Ask(news, "What do you do?", new() { action }, news: news, loud: true);
+        }
+        if (!Neuro.Ignores(20)) return false;
+        Plugin.Logger.LogInfo("CALL she didn't, so we do");
+        Neuro.Cancel();
+        askedToCall = false;
+        return mayCall = true;
+    }
+
     // Clicks the megaphone once the booth is empty. The real mouse keeps working while we wait.
     // "ready" becomes false again once the megaphone was clicked, so that is how we know it worked.
     static void CallNext(ref app.ent.Input current)
@@ -1653,6 +1679,11 @@ static class Auto
             var ready = booth.get_readyForNextTraveler() && env.get_border().tutorIsReadyToCallNextTraveler();
             if (!ready)
             {
+                if (askedToCall)  // too late: the day is over, or somebody came by himself
+                {
+                    Neuro.Cancel();
+                    askedToCall = false;
+                }
                 if (clicked) Plugin.Logger.LogInfo("CALL next traveller called");
                 // Someone is here, such as a visitor before opening time. Or the last one of the day, when Neuro takes over from
                 // the player: the time can be up while somebody still waits for an answer.
@@ -1678,6 +1709,8 @@ static class Auto
                 return;
             }
 
+            if (!MayCall()) return;
+
             // Scroll the megaphone into view first if it is off screen
             var drag = env.getNextOuterBoothExposeDrag();
             // Drag the outside view, or click the megaphone. null! = "nothing, and that is fine here".
@@ -1685,7 +1718,7 @@ static class Auto
             else if (env.hasButton("outer-booth"))
             {
                 input.run(test.auto.Action.Click(0, env.getButtonCenter("outer-booth")));  // 0 = no delay
-                clicked = true;
+                clicked = dayOpened = true;
             }
             else return;  // the megaphone can't be seen yet
         }
@@ -1810,7 +1843,7 @@ static class Auto
         AlsoOpen.Clear();
         shooter = null;
         bomb = null;
-        asking = calling = pending = returning = alarm = briefing = false;
+        asking = calling = pending = returning = alarm = briefing = askedToCall = mayCall = false;
         retryAt = 0;
     }
 }
