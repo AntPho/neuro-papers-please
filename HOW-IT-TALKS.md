@@ -1,6 +1,6 @@
 # How the mod talks to the AI
 
-What the AI receives, in which order, and when it can do what. Use it to point at one part when you give feedback, for example "the Booth part of the whole message" or "step 5".
+What the AI receives, in which order, and when it can do what.
 
 This describes version 0.2.4 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
