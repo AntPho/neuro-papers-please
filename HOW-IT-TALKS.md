@@ -2,11 +2,11 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.7 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.2.8 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
-**New** and **Updated** mark what changed since version 0.2.6. There is a [short list](#what-changed-in-027) too.
+**New** and **Updated** mark what changed since version 0.2.7. There is a [short list](#what-changed-in-028) too.
 
-- [What changed in 0.2.7](#what-changed-in-027)
+- [What changed in 0.2.8](#what-changed-in-028)
 - [Words used here](#words-used-here)
 - [Calling people](#calling-people)
 - [One traveller, step by step](#one-traveller-step-by-step)
@@ -19,13 +19,12 @@ This describes version 0.2.7 with the default settings. The examples are copied 
 - [Outside the normal work](#outside-the-normal-work)
 - [Giving feedback](#giving-feedback)
 
-## What changed in 0.2.7
+## What changed in 0.2.8
 
 | Part | Change | |
 |---|---|---|
-| [`start_day`, `call_next_traveller`](#calling-people) | The AI opens the booth and calls people itself. If it doesn't, the mod does. | **New** |
-| [`reread_document`](#when-each-action-is-available) | Looks at an open paper again, and gives its text once more | **New** |
-| [`approve`](#when-each-action-is-available) | Also possible on a visa slip, when there is no passport | **Updated** |
+| [`On the counter, not opened yet`](#one-traveller-step-by-step) | Loud info only the first time for each person. After that it is silent. | **Updated** |
+| [Pokes](#when-the-ai-has-to-act) | None between that first message and the whole message | **Updated** |
 
 ## Words used here
 
@@ -34,14 +33,14 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
 | Word | Message | Meaning |
 |---|---|---|
 | Info | `context`, silent | The AI should know this, but doesn't have to react. Most messages are sent like this. |
-| Loud info | `context`, not silent | The AI should know this, and it is its turn. Used for the parts `On the counter, not opened yet`, `Rules in effect today` and `You have stamped their papers`, and for the result of an inspection where everything matches. **New:** also when the AI can call somebody, and for the text of `reread_document`. |
+| Loud info | `context`, not silent | The AI should know this, and it is its turn. Used for the whole message, for the part `You have stamped their papers`, and for the result of an inspection where everything matches. Also when the AI can call somebody, and for the text of `reread_document`. **Updated:** `On the counter, not opened yet` is only loud the first time for each person. |
 | Poke | `context`, not silent | A short reminder that the AI can act now |
 | Forced question | `actions/force` | The AI has to choose. Contains the whole situation again. |
 | Available | `actions/register` | The AI can use this action from now on. `actions/unregister` takes it away. |
 
 ## Calling people
 
-**New:** in earlier versions, the mod called everybody by itself. Now nobody comes before the AI calls them. Both messages are loud info.
+Nobody comes before the AI calls them. Both messages are loud info.
 
 - **In the morning,** after the bulletin and the rulebook, the AI gets `start_day`:
   ```
@@ -70,16 +69,17 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
    ```
    They put EntryPermit, IdSupplement, Passport on the counter.
    ```
-   Each document gets an action, such as `open_passport`. The list of what isn't opened yet follows as loud info, so the AI can open something right away:
+   Each document gets an action, such as `open_passport`. The list of what isn't opened yet follows as loud info when the conversation starts, so the AI can open something right away:
    ```
    ## On the counter, not opened yet
    - EntryPermit
    - IdSupplement
    - Passport
    ```
+   **Updated:** only this first list is loud. When it changes later, the new one comes as silent info. If nobody says anything, there is no separate list, because the whole message follows right away.
 
    `They put ... on the counter.` also comes for everything else that somebody puts down, at any time: money, notes, cards, tokens, and things that they hand back. What the machines in the booth print isn't in it.
-3. **The whole message** comes once per person, and the other actions become available. It is loud info. See [below](#the-whole-message).
+3. **The whole message** comes once per person, and the other actions become available. It is loud info. **Updated:** there are no pokes between the first list and this message, so the AI has time to react to each of them. See [below](#the-whole-message).
 4. **The AI opens a paper** and gets its text. This happens right away, also while the person is still talking.
    ```
    You look at Passport. It says:
@@ -212,11 +212,12 @@ Once something new has been sent and the AI can act:
 | About 2 seconds, or 5 to 7 seconds after loud info | First poke: `[Choose your next action: approve, deny, open_passport, inspect, ...]` |
 | Every 5 to 7 seconds after that | Another poke (`PokeSeconds`, 6 by default) |
 | After 20 seconds without an action | Forced question (`ForceSeconds`) |
-| Still no answer | The question is repeated twice, after about 1 minute and 40 seconds later. Then the mod stops asking. **New:** the question to call somebody is not repeated, see [Calling people](#calling-people). |
+| Still no answer | The question is repeated twice, after about 1 minute and 40 seconds later. Then the mod stops asking. The question to call somebody is not repeated, see [Calling people](#calling-people). |
 
 - The AI can act at any time. It doesn't have to wait for a poke.
 - Every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
 - `PokeSeconds` is saved in `NeuroPapers.cfg`. If you had version 0.2.5 or older, the old value (4) stays until you change it.
+- **Updated:** while the first conversation with a person is going on, there are no pokes. The whole message comes right after it.
 - While the mod is busy on screen, for example stamping, the actions are taken away and the time doesn't count.
 - `check_rulebook` is no answer to a question, so the waiting starts again after it.
 - `compare_with`, attacks, the bomb and the evening are forced questions right away.
@@ -226,12 +227,12 @@ Once something new has been sent and the AI can act:
 
 | Action | Available when |
 |---|---|
-| `start_day` | **New:** in the morning, after the bulletin and the rulebook |
-| `call_next_traveller` | **New:** the booth is empty, and the day isn't over |
+| `start_day` | In the morning, after the bulletin and the rulebook |
+| `call_next_traveller` | The booth is empty, and the day isn't over |
 | `open_...` | That paper is on the counter and not opened yet |
-| `reread_document` | **New:** a paper of this person lies open on the desk, also after stamping. It can be used as often as the AI wants. The mod lifts the paper for a moment, and the AI gets the text of the pages that it has seen. Not with `FreeActions = false`, because every question has the text in it then. |
+| `reread_document` | A paper of this person lies open on the desk, also after stamping. It can be used as often as the AI wants. The mod lifts the paper for a moment, and the AI gets the text of the pages that it has seen. Not with `FreeActions = false`, because every question has the text in it then. |
 | `check_rulebook` | Before the first person of the day, and at most twice per person |
-| `approve` | There is a passport to stamp, or the slip that replaces a confiscated one. **Updated:** or a visa slip, if there is no passport. That slip is described as `for denials only`, like it is printed on it. |
+| `approve` | There is a passport to stamp, or the slip that replaces a confiscated one, or a visa slip, if there is no passport. That slip is described as `for denials only`, like it is printed on it. |
 | `deny` | The same, and after an approval |
 | `inspect` | At least two known things can be compared. Comparisons that say nothing are left out. |
 | `compare_with` | Right after `inspect`, if more than one thing fits |
