@@ -2,11 +2,11 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.8 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.2.9 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
-**New** and **Updated** mark what changed since version 0.2.7. There is a [short list](#what-changed-in-028) too.
+**New** and **Updated** mark what changed since version 0.2.8. There is a [short list](#what-changed-in-029) too.
 
-- [What changed in 0.2.8](#what-changed-in-028)
+- [What changed in 0.2.9](#what-changed-in-029)
 - [Words used here](#words-used-here)
 - [Calling people](#calling-people)
 - [One traveller, step by step](#one-traveller-step-by-step)
@@ -19,12 +19,12 @@ This describes version 0.2.8 with the default settings. The examples are copied 
 - [Outside the normal work](#outside-the-normal-work)
 - [Giving feedback](#giving-feedback)
 
-## What changed in 0.2.8
+## What changed in 0.2.9
 
 | Part | Change | |
 |---|---|---|
-| [`On the counter, not opened yet`](#one-traveller-step-by-step) | Loud info only the first time for each person. After that it is silent. | **Updated** |
-| [Pokes](#when-the-ai-has-to-act) | None between that first message and the whole message | **Updated** |
+| [`return_documents`](#when-a-choice-is-refused) | The warning about a missing reason stamp only comes if there is a reason to find | **Updated** |
+| [`You have stamped their papers`](#one-traveller-step-by-step) | The line about a missing reason stamp is shorter, and no longer tells the AI to inspect | **Updated** |
 
 ## Words used here
 
@@ -33,7 +33,7 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
 | Word | Message | Meaning |
 |---|---|---|
 | Info | `context`, silent | The AI should know this, but doesn't have to react. Most messages are sent like this. |
-| Loud info | `context`, not silent | The AI should know this, and it is its turn. Used for the whole message, for the part `You have stamped their papers`, and for the result of an inspection where everything matches. Also when the AI can call somebody, and for the text of `reread_document`. **Updated:** `On the counter, not opened yet` is only loud the first time for each person. |
+| Loud info | `context`, not silent | The AI should know this, and it is its turn. Used for the whole message, for the part `You have stamped their papers`, and for the result of an inspection where everything matches. Also when the AI can call somebody, and for the text of `reread_document`. `On the counter, not opened yet` is only loud the first time for each person. |
 | Poke | `context`, not silent | A short reminder that the AI can act now |
 | Forced question | `actions/force` | The AI has to choose. Contains the whole situation again. |
 | Available | `actions/register` | The AI can use this action from now on. `actions/unregister` takes it away. |
@@ -76,10 +76,10 @@ Nobody comes before the AI calls them. Both messages are loud info.
    - IdSupplement
    - Passport
    ```
-   **Updated:** only this first list is loud. When it changes later, the new one comes as silent info. If nobody says anything, there is no separate list, because the whole message follows right away.
+   Only this first list is loud. When it changes later, the new one comes as silent info. If nobody says anything, there is no separate list, because the whole message follows right away.
 
    `They put ... on the counter.` also comes for everything else that somebody puts down, at any time: money, notes, cards, tokens, and things that they hand back. What the machines in the booth print isn't in it.
-3. **The whole message** comes once per person, and the other actions become available. It is loud info. **Updated:** there are no pokes between the first list and this message, so the AI has time to react to each of them. See [below](#the-whole-message).
+3. **The whole message** comes once per person, and the other actions become available. It is loud info. There are no pokes between the first list and this message, so the AI has time to react to each of them. See [below](#the-whole-message).
 4. **The AI opens a paper** and gets its text. This happens right away, also while the person is still talking.
    ```
    You look at Passport. It says:
@@ -123,6 +123,7 @@ Nobody comes before the AI calls them. Both messages are loud info.
    - Passport: stamped DENIED, with a reason. It is still on your desk.
    If you are done, give everything back with return_documents.
    ```
+   **Updated:** from day 18, a denial without a reason stamp adds this line: `There is no REASON FOR DENIAL stamp on it.` If the AI has already found a discrepancy, it is this one: `The REASON FOR DENIAL stamp is available now.`
 8. **The AI gives the papers back** with `return_documents`, and the person leaves.
 
    After `detain`, the guards come instead. When they take the person out of the booth, the AI gets this as info:
@@ -217,7 +218,7 @@ Once something new has been sent and the AI can act:
 - The AI can act at any time. It doesn't have to wait for a poke.
 - Every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
 - `PokeSeconds` is saved in `NeuroPapers.cfg`. If you had version 0.2.5 or older, the old value (4) stays until you change it.
-- **Updated:** while the first conversation with a person is going on, there are no pokes. The whole message comes right after it.
+- While the first conversation with a person is going on, there are no pokes. The whole message comes right after it.
 - While the mod is busy on screen, for example stamping, the actions are taken away and the time doesn't count.
 - `check_rulebook` is no answer to a question, so the waiting starts again after it.
 - `compare_with`, attacks, the bomb and the evening are forced questions right away.
@@ -261,13 +262,13 @@ The answer to the action then has `success: false` and one of these messages. If
 | The action isn't available | `That action isn't available right now.` |
 | A value that isn't in the list | `'...' isn't possible. Pick one of: ...` |
 | `stamp_reason` without a discrepancy | `The REASON FOR DENIAL stamp isn't there yet. Find the reason first: inspect what is wrong.` It also names the papers that are still closed. |
-| `return_documents` after a denial without a reason, from day 18 | `The denial has no reason stamp yet, and that gets you a citation. ...` Only once: the second time it is accepted. |
+| `return_documents` after a denial without a reason, from day 18 | `The denial has no reason stamp yet, and that gets you a citation. ...` Only once: the second time it is accepted. **Updated:** only if something is really wrong with this person. Otherwise the first try is accepted, because there is no reason to find. |
 | `approve` while the AI itself says that something is wrong | `You say that something is wrong. ...` At most twice. |
 | `end_day` with too many bills | How much is too much. The third time, the mod pays in the given order until the money is gone. |
 
 An accepted action gets `success: true` right away, before it is done on screen.
 
-The mod never says whether a person should be let in. An `approve` that turns out wrong is accepted like any other.
+The mod never says whether a person should be let in. An `approve` that turns out wrong is accepted like any other. The warning about the reason stamp does show that there is something to find, but only after a denial, and that can't be undone.
 
 ## Names of facts
 
