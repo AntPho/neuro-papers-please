@@ -28,6 +28,7 @@ This describes version 0.2.9 with the default settings. The examples are copied 
 | [`Rules in effect today`](#the-whole-message) | From day 24, it starts with the rule about confiscating passports | **Updated** |
 | [`search`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
 | [The Ezic code](#outside-the-normal-work) | The mod decodes it by itself. The action `decode_ezic_papers` is gone. | **Updated** |
+| [`hang_up`, `take_down`](#when-each-action-is-available) | If the shutter is down, the mod opens it first. No new messages. | **Updated** |
 
 ## Words used here
 
@@ -252,7 +253,7 @@ Once something new has been sent and the AI can act:
 | `return_item` | The person gave something that can be handed back |
 | `give` | The person would take something that belongs to the AI |
 | `poison_passport` | The AI has the poison, and there is a passport to stamp |
-| `hang_up`, `take_down` | The AI has something that fits on the wall, or something hangs there. `take_down` is also there while the boss is on his way. |
+| `hang_up`, `take_down` | The AI has something that fits on the wall, or something hangs there. `take_down` is also there while the boss is on his way. **Updated:** if the shutter is down, the mod opens it first, because the wall is behind it. |
 | `shoot`, `hold_fire` | During an attack, if the AI has the key of a gun |
 | `unscrew_bomb`, `cut_wires` | The bomb is in the booth |
 | `end_day` | In the evening |
