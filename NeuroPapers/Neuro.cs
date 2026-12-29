@@ -73,7 +73,10 @@ static class Neuro
     public const string Open = "open_";
     static string Describe(string name) => name.StartsWith(Open)
         ? $"Put the {name[Open.Length..].Replace('_', ' ')} on your desk and read it."
-        : Descriptions[name] + (name == "deny" && ReasonNeeded ? " " + ReasonRule : "");
+        : Descriptions[name] + (name == "deny" && ReasonNeeded ? " " + ReasonRule : "") +
+            (name == "detain" && DetainPays ? " You will get bonus credits from guard for detaining." : "");
+    // From day 9: the first visitor of that day is a guard, who offers a part of his bonus.
+    public static volatile bool DetainPays;
     // From day 18 a denial needs a second stamp. The bulletin only says so on that day.
     public static volatile bool ReasonNeeded;
     public const string ReasonRule = "Every denial needs a REASON FOR DENIAL stamp, or you get a citation. That stamp becomes " +

@@ -1265,6 +1265,7 @@ static class Auto
         if (!Settings.RepeatRules) state = state[state.IndexOf("## Booth")..];  // then the ones of this morning are enough
         else state += transcript;
         Neuro.ReasonNeeded = env.getDay().hasFeature(play.day.Feature.DENIAL_REASON);
+        Neuro.DetainPays = env.getDayId() >= 9;
         var closed = Closed();
         if (closed.Count > 0) state += $"## On the counter, not opened yet\n- {string.Join("\n- ", closed.Values)}\n";
         // A document that she hasn't opened isn't missing. "real" = without these
