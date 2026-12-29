@@ -56,6 +56,16 @@ static class Story
         Save();
     }
 
+    // She has read the names in the Ezic code. They come later, so this memory stays when there are many newer ones.
+    static bool IsCode(Memory memory) => memory.Text.StartsWith("The EZIC code");
+    public static bool KnowsCode => memories.Any(IsCode);
+    public static void LearnCode()
+    {
+        memories.Add(new Memory(day, $"The EZIC code: you laid {Decoder.Card} on {Decoder.Sheet} and read the names {string.Join(" and ", Decoder.Names)}."));
+        Plugin.Logger.LogInfo($"STORY day {day}: {memories[^1].Text}");
+        Save();
+    }
+
     // Why she lost earlier tries of today, or nothing.
     public static string Lessons() => Section("You have played this day before, and lost", memories.Where(m => m.Lasting && m.Day == day).Select(m => m.Text));
 
@@ -96,7 +106,7 @@ static class Story
 
     // The memories as text for Neuro, or nothing if there are none.
     public static string Text() => Lessons() +
-        Section("What you remember of earlier visitors", memories.Where(m => !m.Lasting).TakeLast(Shown).Select(m => $"Day {m.Day}: {m.Text}"));
+        Section("What you remember of earlier visitors", memories.Where(IsCode).Concat(memories.Where(m => !m.Lasting && !IsCode(m)).TakeLast(Shown)).Select(m => $"Day {m.Day}: {m.Text}"));
 
     // A heading with lines below it, or nothing if there are no lines.
     static string Section(string title, IEnumerable<string> lines) => lines.Any() ? $"## {title}\n{string.Concat(lines.Select(l => $"- {l}\n"))}" : "";

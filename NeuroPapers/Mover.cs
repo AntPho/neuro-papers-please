@@ -10,8 +10,8 @@ class Mover
     // Away: off the desk, and plaques on the wall. Wall and Counter: exactly there.
     public enum Where { Away, Wall, Counter, Back }
 
-    readonly AutoEnv env;
-    readonly AutoInput input;
+    protected readonly AutoEnv env;  // protected = Decoder.cs, which is a Mover too, can use it
+    protected readonly AutoInput input;
     readonly string id;
     readonly Where where;
     int drags;  // something that can't be moved shouldn't keep us busy
@@ -21,7 +21,7 @@ class Mover
         (this.env, this.input, this.id, this.where) = (env, input, id, where);
 
     // Call when the fake mouse is idle. Returns true when finished.
-    public bool Step()
+    public virtual bool Step()
     {
         if (!env.hasBooth() || Environment.TickCount64 > deadline) return true;
         var paper = env.get_booth().autoFindPaper(id);

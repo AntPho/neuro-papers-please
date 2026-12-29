@@ -59,6 +59,7 @@ static class Neuro
         ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records.",
         ["search"] = "Search the traveller with the scanner for hidden items.",
         ["detain"] = "Have the guards arrest the traveller, instead of approving or denying.",
+        ["decode_ezic_papers"] = "Lay the EZIC card with holes on the EZIC sheet of letters, and read what shows through the holes.",
         ["return_item"] = "Hand something back to the person in front of you, who gave it to you.",
         ["give"] = "Hand one of your own items to the person in front of you.",
         ["poison_passport"] = "Put the poison powder on the passport. It kills whoever touches it.",

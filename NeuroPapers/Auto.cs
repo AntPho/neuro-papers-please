@@ -418,6 +418,12 @@ static class Auto
                         mover = new Mover(env!, input!, command.First!, command.Name == "hang_up" ? Mover.Where.Wall : Mover.Where.Counter);
                         AskAgain(0.3);
                     }
+                    else if (command.Name == "decode_ezic_papers")
+                    {
+                        mover = new Decoder(env!, input!);
+                        decoded++;
+                        AskAgain(0.3);
+                    }
                     else Begin(command);  // stamp, search, detain...
                 }
                 // No new answer: carry on with whatever we were doing. Only one of these runs per frame.
@@ -538,6 +544,7 @@ static class Auto
         citations.Clear();
         someoneToday = Bomber = false;
         known = null;
+        decoded = 0;
         rulesChecked = false;
         basicsTold = false;
         // The date is on the screen now too
@@ -740,6 +747,19 @@ static class Auto
         if (env!.get_hasCarousel()) return env.getNextDeskItemCleanupDrag();  // small windows have no desk
         return Papers().Where(p => p.deskItem.get_isOnDesk() && !IsOnWall(p) && p.idWithIndex != except)
             .Select(p => Mover.Drag(env, p)).FirstOrDefault(d => d != null);
+    }
+
+    // The two papers of the Ezic code, see Decoder.cs. She has to have seen both, and only needs to do it once.
+    static int decoded;  // how often she has tried. If it doesn't work, it won't work the next time either
+    static bool CanDecode => decoded < 2 && !Story.KnowsCode && !env!.get_hasCarousel() &&
+        new[] { Decoder.Sheet, Decoder.Card }.All(id => env.get_booth().autoFindPaper(id) is { } paper && !IsUnread(paper) && !paper.deskItem.get_isHidden());
+
+    // The card lies in its place on the sheet, so now this can be read.
+    internal static void Decoded(int spot, string text)
+    {
+        Happened(spot == 0 ? $"You lay {Decoder.Card} on {Decoder.Sheet}, with the dots on top of each other. Through the holes you read: {text}"
+            : $"You move it to the other dots. Now you read: {text}");
+        if (spot == Decoder.Names.Length - 1) Story.LearnCode();
     }
 
     // Runs every frame until the mover (Mover.cs) is finished.
@@ -970,13 +990,25 @@ static class Auto
         var message = Desk.Read(env!, paper, paper.pageIndex);
         Plugin.Logger.LogInfo($"SHOWN {message}");
         Neuro.Tell(message, silent: true);
-        if (IsTheirs(paper)) People.Showed(message);
+        if (IsTheirs(paper))
+        {
+            People.Showed(message);
+            if (Story.KnowsCode && Decoder.Names.FirstOrDefault(n => HasName(message, n)) is { } secret && !told.Contains(secret))
+            {
+                told.Add(secret);  // once per person
+                Happened($"You remember this name: {secret} was in the EZIC code.");
+            }
+        }
         // What somebody gave her belongs to the memory of that visitor
         if (!IsTheirs(paper) && !before.Contains(paper.idWithIndex) && Desk.Printed(paper, paper.pageIndex) is { } print) Story.Note(paper.idWithIndex, print);
         // Papers that don't leave with the traveller, such as the rulebook, she knows all day
         (IsTheirs(paper) ? told : toldToday).UnionWith(message.Split('\n').Skip(1));
         return true;
     }
+
+    // Whether this name is on the paper. The order can be different: "Saratov, Mikhail".
+    static bool HasName(string text, string name) => text.Split('\n').Any(line => line.Contains("/Name]") &&
+        name.Split(' ').All(part => line.Contains(part, StringComparison.OrdinalIgnoreCase)));
 
     // Plaques and drawings on the wall can be seen all the time.
     internal static bool IsOnWall(play.day.booth.Paper paper) => paper.deskItem.placement?.getTag() == "MOUNT";
@@ -1366,6 +1398,7 @@ static class Auto
         if (env.get_hasCarousel()) toHang = toTake = System.Array.Empty<string>();
         if (toHang.Length > 0) actions.Add("hang_up");
         if (toTake.Length > 0) actions.Add("take_down");
+        if (CanDecode) actions.Add("decode_ezic_papers");
         // They have everything back, so they are about to leave. Don't ask for her own things in that moment.
         if (cameBack != 0 && toReturn.Length == 0 && !canStamp && Environment.TickCount64 - cameBack < Ms(12_000))
         {
