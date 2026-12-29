@@ -37,11 +37,29 @@ class Mover
         }
         var wall = Auto.IsOnWall(paper);
         if (where == Where.Wall ? wall : where == Where.Counter ? !wall : wall || !paper.deskItem.get_isOnDesk()) return true;
+        if ((wall || where == Where.Wall || where == Where.Away && IsPlaque(paper)) && !ShutterIsUp()) return false;
         if (Drag(env, paper, where) is not { } drag) return true;
         drags++;
         input.run(drag.toInputAction(0, null!));
         return false;
     }
+
+    // The wall is behind the shutter, which is down until the first person comes. So it is opened before something is hung up
+    // or taken down. Returns true when it is up, or when it can't be opened.
+    bool ShutterIsUp()
+    {
+        var (shutter, button) = (env.get_booth().shutter, env.get_booth().shutterSwitchButton);
+        if (shutter == null || button == null || env.get_hasCarousel()) return true;
+        if (shutter.get_isFullyRaised()) return Environment.TickCount64 > lookUntil;
+        lookUntil = Environment.TickCount64 + Auto.Ms(600);  // a moment to see what hangs there
+        if (shutter.get_open()) return false;  // on its way up
+        if (clicks++ >= 2 || !button.get_enabled()) return true;
+        Plugin.Logger.LogInfo("SHUTTER open");
+        input.run(test.auto.Action.Click(0, env.getButtonCenter(button.id)));
+        return false;
+    }
+    int clicks;
+    long lookUntil;
 
     // The next drag to bring a paper to its place. If something lies on top of it, that is moved first.
     public static DeskItemDrag? Drag(AutoEnv env, play.day.booth.Paper paper, Where where = Where.Away)
