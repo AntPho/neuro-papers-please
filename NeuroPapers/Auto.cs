@@ -1451,11 +1451,13 @@ static class Auto
         if (deciding)
         {
             var needsReason = verdict == "DENIED" && Neuro.ReasonNeeded && !reasoned;
-            Neuro.ReasonMissing = needsReason;
+            // Only when there is something to find. Without that, the search for a reason would never end. If the denial was
+            // wrong, nobody tells her: she gets the citation, like always.
+            Neuro.ReasonMissing = needsReason && env.hasErrors();
             Plugin.Logger.LogInfo($"STAMPED {verdict} {stampedId}, needs a reason: {needsReason}, reason stamp there: {Neuro.ReasonReady}");
             state += $"## You have stamped their papers\n- {stampedId}: stamped {verdict}{(reasoned ? ", with a reason" : "")}. It is still on your desk.\n" +
                 (!needsReason ? "" : Neuro.ReasonReady ? "- The REASON FOR DENIAL stamp is available now.\n"
-                    : "- There is no REASON FOR DENIAL stamp yet. Inspect what is wrong to get it.\n");
+                    : "- There is no REASON FOR DENIAL stamp on it.\n");
             // She can change her mind, but only like this: with both stamps on it, the game counts it as denied
             if (verdict == "APPROVED") actions.Add("deny");
             actions.Add("return_documents");
