@@ -469,7 +469,7 @@ static class Auto
             }
 
             // 5. Mouse actions are being carried out. When the mouse is idle, start the next one.
-            if (!input!.get_running() && !hand.isDone()) hand.runNextStep();
+            if (!input!.get_running() && !Uncover() && !hand.isDone()) hand.runNextStep();
             StepInput(ref current);  // move the fake mouse a little further
 
             // 6. Finished, or stuck for too long? Then look at the booth again.
@@ -479,6 +479,8 @@ static class Auto
             if (timedOut || hand.isDone() && !input.get_running())
             {
                 hand = null;
+                stampsStuck |= timedOut && stamping;
+                stamping = false;
                 // The reason stamp needs the passport high up. Put it back where it was, for the next step.
                 if (justReasoned && !env!.get_hasCarousel()) mover = new Mover(env, input!, stampedId, Mover.Where.Back);
                 justReasoned = false;
@@ -1798,9 +1800,53 @@ static class Auto
         // runNextStep() discards anything queued before it.
         player.clearSteps();
         giving = null;
+        stamping = false;
+        stampWith = null;
         player.steps.push(AutoStepTraveler.WaitForBoothWorking);  // first step: someone must be at the counter
         handDeadline = Environment.TickCount64 + 60_000;  // stuck if it takes more than a minute
         return player;
+    }
+
+    // Puts one stamp on stampedId. The auto-player moves the paper first and then takes out the stamps. A player does it the
+    // other way around, which looks better: stamps out, paper under them, stamp, stamps away.
+    static void AddStamp(AutoTraveler player, data.StampApprovalKind stamp)
+    {
+        // A paper that isn't open yet goes from the counter to the stamps at once. That is only possible in the old order.
+        if (stampsStuck || env!.get_hasCarousel() || env.findDeskItemWithId(stampedId)?.get_isOnDesk() != true)
+        {
+            player.steps.push(AutoStepTraveler.StampSequence(stampedId, stamp));
+            return;
+        }
+        (stamping, stampWith, uncovered) = (true, stamp, 0);  // Uncover() adds the steps
+        handDeadline = Environment.TickCount64 + 30_000;
+    }
+    static bool stamping, stampsStuck;  // busy with that; it went wrong once, so don't try it again
+    static data.StampApprovalKind? stampWith;  // the stamp that still waits for Uncover()
+    static int uncovered;
+
+    // The open stamps hang over the desk, so nothing can be moved out of the way then. So this moves away what lies on the
+    // paper first, and adds the steps for the stamp after that. Returns true while it is busy.
+    static bool Uncover()
+    {
+        if (stampWith == null) return false;
+        if (env!.isBoothWaitingOnSomething()) return true;  // still moving
+        var drag = env.findDeskItemWithId(stampedId) is { } item ? env.getDeskItemExposureDrag(item) : null;
+        if (drag != null && uncovered++ < 5)
+        {
+            input!.run(drag.toInputAction(0, null!));
+            return true;
+        }
+        var steps = hand!.steps;
+        if (drag != null) steps.push(AutoStepTraveler.StampSequence(stampedId, stampWith));  // it is still covered
+        else
+        {
+            steps.push(AutoStepTraveler.StampSequence_ToggleStampBar(true));
+            steps.push(AutoStepTraveler.StampSequence_MoveDeskItemUnderStamp(stampedId, stampWith));
+            steps.push(AutoStepTraveler.StampSequence_ClickStamp(stampWith));
+            steps.push(AutoStepTraveler.StampSequence_ToggleStampBar(false));
+        }
+        stampWith = null;
+        return false;
     }
 
     // Turns Neuro's decision into mouse actions.
@@ -1822,13 +1868,12 @@ static class Auto
                 handedBack = false;
                 verdict = action == "approve" ? "APPROVED" : "DENIED";
                 refused.Clear();  // this may change what they want
-                player.steps.push(AutoStepTraveler.StampSequence(stampedId,
-                    action == "approve" ? data.StampApprovalKind.APPROVED : data.StampApprovalKind.DENIED));
+                AddStamp(player, action == "approve" ? data.StampApprovalKind.APPROVED : data.StampApprovalKind.DENIED);
                 break; // the papers stay until she chooses return_documents
             case "stamp_reason":
                 reasoned = justReasoned = true;
                 if (!stamped) stampedId = env!.getNextStampableDeskItem()?.idWithIndex ?? stampedId;
-                player.steps.push(AutoStepTraveler.StampSequence(stampedId, data.StampApprovalKind.REASONED));
+                AddStamp(player, data.StampApprovalKind.REASONED);
                 break;
             case "give":
             case "return_item":
@@ -1952,6 +1997,16 @@ static class ReasonStampPatch
         __result = System.Math.Abs(now.x - target.x) < 3 && System.Math.Abs(now.y - target.y) < 3 ? null!
             : __instance.getDeskItemExposureDrag(__0) ?? DeskItemDrag.drag(__0, data.DeskItemPlacement.INNER, target);
         return false;
+    }
+
+    // While the stamps are out, they cover the top of the papers. So the mouse holds the paper lower.
+    static void Postfix(AutoEnv __instance, play.day.booth.DeskItem __0, ref DeskItemDrag __result)
+    {
+        if (__result == null || __instance.get_hasCarousel() || __instance.getStampBar()?.TryCast<play.day.booth.StampBar>()?.get_open() != true) return;
+        var (now, size) = (__0.autoUnclippedCenter(), __0.autoGetSizeForPlacement(data.DeskItemPlacement.INNER));
+        var hold = new app.vis.PointData(now.x, now.y + size.y / 3);
+        __result.p1 = new app.vis.PointData(__result.p1.x - __result.p0.x + hold.x, __result.p1.y - __result.p0.y + hold.y);
+        __result.p0 = hold;
     }
 }
 
