@@ -32,6 +32,10 @@ static class OutsidePatches
     [HarmonyPostfix, HarmonyPatch("spawnExplosion")]
     static void Explosion() => Auto.Outside("There is an explosion!");
 
+    // The boss arrives by car, at the start of days 10, 20 and 30. This runs just before Auto.cs notices the new day.
+    [HarmonyPostfix, HarmonyPatch("sendBoss")]
+    static void Boss() => Auto.BossSent = true;
+
     // Things that people outside do on their way. On days 6 and 12 somebody blows himself up between the guards. The game
     // doesn't count that as an attack, but the siren goes and the booth is closed.
     [HarmonyPrefix, HarmonyPatch("person_onEvent")]

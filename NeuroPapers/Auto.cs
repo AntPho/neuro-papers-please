@@ -217,7 +217,13 @@ static class Auto
         if (text == "") return;
         said.Add($"{(left ? "You" : People.Name)}: {text}");
         Happened(said[^1]);  // [^1] = the last one
-        if (!left) People.Said(text);
+        if (left) return;
+        People.Said(text);
+        if (bossComes)  // too late for the wall now
+        {
+            bossComes = false;
+            if (offeredWall != "" && !pending) Neuro.Cancel();
+        }
         Plugin.Logger.LogInfo($"SAID {(left ? "left" : "right")}: {text}");
     }
 
@@ -384,6 +390,7 @@ static class Auto
 
             TellCitations();
             TellPutDown();
+            OfferWall();
 
             // She can read the rulebook at any time. While briefing, Brief() opens it.
             if (BookAsked && !briefing) ReadBook();
@@ -395,6 +402,7 @@ static class Auto
                 // She can pick a document while we still do something else, so finish that first.
                 if (Bootstrap != null && reader == null && mover == null && inspector == null && bomb == null && Decisions.TryDequeue(out var command))
                 {
+                    var wasCalling = calling;
                     calling = pending = false;
                     offered = "";
                     // Get a fresh fake mouse. This only fails if the size of the screen can't be found.
@@ -416,7 +424,9 @@ static class Auto
                     else if (command.Name is "hang_up" or "take_down")
                     {
                         mover = new Mover(env!, input!, command.First!, command.Name == "hang_up" ? Mover.Where.Wall : Mover.Where.Counter);
-                        AskAgain(0.3);
+                        // Before the boss is here, there is nobody to go on with. OfferWall() asks her again.
+                        if (bossComes) (calling, offeredWall) = (wasCalling, "");
+                        else AskAgain(0.3);
                     }
                     else if (command.Name == "decode_ezic_papers")
                     {
@@ -492,6 +502,8 @@ static class Auto
     static void NewDay()
     {
         Plugin.Logger.LogInfo("DAY started, opening the booth");
+        var boss = BossSent;
+        BossSent = false;
         if (pending) Neuro.Cancel();
         End();
         Decisions.Clear();
@@ -550,6 +562,10 @@ static class Auto
         // The date is on the screen now too
         var date = env.hasBooth() ? Desk.Date(env) : "";
         Happened($"Day {env.getDayId()} starts.{(string.IsNullOrWhiteSpace(date) ? "" : $" Today is {date}.")} You are in your booth.");
+        // On some days the boss comes first. His car is outside already, and he walks to the booth.
+        bossComes = boss;
+        offeredWall = "";
+        if (bossComes) Happened($"You see {(env.getDayId() > 10 ? "your boss" : "an official")} coming towards the booth.");
         // She plays a day again: tell her what went wrong, and let her read the bulletin once more
         if (OnlyNew(Story.Lessons(), true) is { Length: > 0 } lessons) Neuro.Tell(lessons, silent: true);
         if (env.getDayId() <= lastDay)
@@ -761,6 +777,28 @@ static class Auto
             : $"You move it to the other dots. Now you read: {text}");
         if (spot == Decoder.Names.Length - 1) Story.LearnCode();
     }
+
+    // While the boss is on his way, she can still take things off the wall. He only wants his own plaques there, but she has
+    // to find that out. This doesn't stop the reading of the bulletin.
+    static void OfferWall()
+    {
+        if (!bossComes || !Settings.FreeActions || mover != null || pending || !Decisions.IsEmpty || env == null || !env.hasBooth() || env.get_hasCarousel()) return;
+        if (Environment.TickCount64 < nextWall) return;
+        nextWall = Environment.TickCount64 + 250;
+        var items = Papers().Where(p => !Mover.IsPlaque(p) && IsOnWall(p)).Select(p => p.idWithIndex).ToArray();
+        var names = string.Join(", ", items);
+        if (names == offeredWall) return;
+        offeredWall = names;
+        if (items.Length == 0) return;
+        Plugin.Logger.LogInfo($"ASK wall {names}");
+        var news = $"On your wall: {names}. You can still take things off with take_down before he is here.";
+        Neuro.Ask(news, "Do you take something off your wall?", new() { "take_down" },
+            toChoose: new() { ["take_down"] = new() { ["item"] = items } }, news: news, optional: true);
+    }
+    static bool bossComes;
+    internal static bool BossSent;  // see Outside.cs
+    static string offeredWall = "";  // what was on the wall when she was asked
+    static long nextWall;
 
     // Runs every frame until the mover (Mover.cs) is finished.
     static void Move(ref app.ent.Input current)

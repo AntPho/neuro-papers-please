@@ -30,6 +30,7 @@ static class Neuro
     static Task connected = Task.CompletedTask;  // finished once we are connected
     static volatile bool waiting;  // she still has to answer. volatile = used by several threads
     static int asks;  // how many questions we have asked
+    static volatile bool canLeave;  // she doesn't have to answer this question
     static volatile int refused;  // how many answers to this question weren't accepted
     static string? adjusted;  // set when we changed her choice, to tell her
     // What she can fill in as the result of her check, for "approve".
@@ -121,10 +122,11 @@ static class Neuro
     //   actions     = the names of what she may pick
     //   news        = only what she doesn't know yet. If this is given, she may act freely first: she hears the news,
     //                 is poked now and then, and only gets the question that she has to answer if she does nothing.
+    //   optional    = she can also leave it. Then she is poked, but never gets the question that she has to answer.
     //   toPay, credits, toChoose = only for the evening, and for actions with something to pick, such as "inspect"
     public static async void Ask(string state, string query, List<string> actions,
         Dictionary<string, int>? toPay = null, int credits = 0,
-        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null)
+        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null, bool optional = false)
     {
         try
         {
@@ -135,6 +137,7 @@ static class Neuro
             choices = toChoose ?? new();
             allowed = actions.ToArray();
             hurry = news == null;
+            canLeave = optional;
             var ask = ++asks;  // the number of this question
             refused = 0;
             forced = (state, query);
@@ -171,7 +174,7 @@ static class Neuro
             }
             var rest = force - Environment.TickCount64;
             if (rest > 0) await Task.Delay((int)rest);
-            if (!Open()) return;
+            if (!Open() || canLeave) return;
             Plugin.Logger.LogInfo("ASK forced, she didn't act by herself");
         }
         // ephemeral_context: she doesn't have to remember all this text after answering.
@@ -234,7 +237,7 @@ static class Neuro
     {
         var (ask, count) = (asks, refused);
         await Task.Delay(8000);
-        if (!waiting || ask != asks || count != refused) return;  // she has answered, or it isn't needed any more
+        if (canLeave || !waiting || ask != asks || count != refused) return;  // she has answered, or it isn't needed any more
         Plugin.Logger.LogInfo("ASK again, the last answer wasn't accepted");
         try
         {
