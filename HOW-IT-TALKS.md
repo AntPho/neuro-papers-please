@@ -27,6 +27,7 @@ This describes version 0.2.9 with the default settings. The examples are copied 
 | [`You have stamped their papers`](#one-traveller-step-by-step) | The line about a missing reason stamp is shorter, and no longer tells the AI to inspect | **Updated** |
 | [`Rules in effect today`](#the-whole-message) | From day 24, it starts with the rule about confiscating passports | **Updated** |
 | [`search`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
+| [The Ezic code](#outside-the-normal-work) | The mod decodes it by itself. The action `decode_ezic_papers` is gone. | **Updated** |
 
 ## Words used here
 
@@ -252,7 +253,6 @@ Once something new has been sent and the AI can act:
 | `give` | The person would take something that belongs to the AI |
 | `poison_passport` | The AI has the poison, and there is a passport to stamp |
 | `hang_up`, `take_down` | The AI has something that fits on the wall, or something hangs there. `take_down` is also there while the boss is on his way. |
-| `decode_ezic_papers` | The AI has seen both Ezic papers, the sheet of letters and the card with holes (from day 10), and hasn't decoded them yet |
 | `shoot`, `hold_fire` | During an attack, if the AI has the key of a gun |
 | `unscrew_bomb`, `cut_wires` | The bomb is in the booth |
 | `end_day` | In the evening |
@@ -301,7 +301,7 @@ Pictures are described in words. If there is only `(picture)`, the AI has to ins
 - **Attack, bomb and evening:** one forced question with everything needed for it.
 - **Bombings on days 6 and 12:** `ALARM: the border is under attack! You can only watch from your booth.` Then what the bomber shouts, such as `Somebody outside shouts: FOR KOLECHIA!`, and `There is an explosion!` There is nothing to choose.
 - **The boss on days 10, 20 and 30:** `You see your boss coming towards the booth.` On day 10 it says `an official`, because the AI hasn't met him yet. If something of its own hangs on the wall, this follows: `On your wall: SonDrawing. You can still take things off with take_down before he is here.` The AI is poked, but doesn't have to do it. It isn't told that he only wants his plaques there.
-- **The Ezic code:** after `decode_ezic_papers`, the AI reads the names on screen, one after the other:
+- **The Ezic code:** **Updated:** there is no action for this anymore. Once the AI has seen both Ezic papers, the sheet of letters and the card with holes (from day 10), the mod lays them on each other as soon as the booth is empty. That happens once. The AI gets the names as info, one after the other:
   ```
   You lay EzicHoles on EzicGrid, with the dots on top of each other. Through the holes you read: MIKHAIL* SARATOV
   You move it to the other dots. Now you read: STEPHENI GRAIRE*
