@@ -161,6 +161,7 @@ static class Auto
         unusable.Clear();
         refused.Clear();
         said.Clear();
+        again = "";
         bookReads = 0;
         Neuro.SetBook(true);
         told.Clear();
@@ -431,6 +432,12 @@ static class Auto
                         // Before the boss is here, there is nobody to go on with. OfferWall() asks her again.
                         if (bossComes) (calling, offeredWall) = (wasCalling, "");
                         else AskAgain(0.3);
+                    }
+                    else if (command.Name == "reread_document")
+                    {
+                        mover = new Looker(env!, input!, command.First!);
+                        again = Reread(command.First!);
+                        AskAgain(0.3);
                     }
                     else if (command.Name == "decode_ezic_papers")
                     {
@@ -883,6 +890,14 @@ static class Auto
     static Dictionary<string, string> Closed() => Papers()
         .Where(p => IsTheirs(p) && IsUnread(p) && !new[] { "Photo", "Fingerprints", "IdentityRecord", "VisaSlip", "HintMissing" }.Any(p.def.id.StartsWith))
         .ToDictionary(p => OpenName(p.idWithIndex), p => p.idWithIndex);
+
+    // What she can look at again: papers of this person that lie open on the desk. Only the pages that she has seen.
+    static string[] Rereadable() => !Settings.FreeActions || env!.get_hasCarousel() ? System.Array.Empty<string>() : Papers()
+        .Where(p => IsTheirs(p) && p.deskItem.get_isOnDesk() && !IsOnWall(p) && Reread(p.idWithIndex) != "").Select(p => p.idWithIndex).ToArray();
+
+    static string Reread(string id) => env!.get_booth().autoFindPaper(id) is not { } paper ? "" :
+        string.Concat(Desk.Pages(env, paper).Where(p => IsShown(paper, p.Page, p.Text)).Select(p => Desk.Read(env, paper, p.Page) + "\n"));
+    static string again = "";  // the text that she asked for once more, for the next question
 
     // Whether today's bulletin has a page with wanted criminals, and there is a desk with room to leave it open.
     static bool WantedPage() => !env!.get_hasCarousel() && env.get_booth().autoFindPaper("Bulletin") is { } bulletin
@@ -1405,6 +1420,8 @@ static class Auto
         var confiscated = toStamp?.idWithIndex.StartsWith("SeizureSlip") == true;
         if (canStamp) actions.AddRange(new[] { "approve", "deny" });
         actions.AddRange(closed.Keys);
+        var toReread = Rereadable();
+        if (toReread.Length > 0) actions.Add("reread_document");
         if (hasPassport && booth.filer != null && passport!.get_canConfiscate()) actions.Add("confiscate_passport");
         if (canStamp && hasPassport && !poisonUsed && env.findDeskItemWithId("Poison") != null && env.getNextPoisonDrag() != null)
             actions.Add("poison_passport");
@@ -1549,6 +1566,7 @@ static class Auto
         // For when she may act freely: the same sentences, but only those she hasn't had yet.
         string NewSentences(string text, HashSet<string> heard) => string.Concat(text.Split(". ", StringSplitOptions.RemoveEmptyEntries)
             .Where(heard.Add).Select(s => s.TrimEnd(' ', '.') + ". "));
+        if (again != "") (news, again, loud) = (again + news, "", true);
         news += NewSentences(daily, Settings.RepeatRules ? told : toldToday) + NewSentences(personal, told);
         Plugin.Logger.LogInfo($"ASK {string.Join(", ", actions)} (to stamp: {toStamp?.idWithIndex ?? "nothing"}, {comparisons.Count} inspections)\n{state}");
         askedAbout = Options(booth);  // WatchBooth compares with this
@@ -1563,6 +1581,7 @@ static class Auto
             ["give"] = new() { ["item"] = toGive },
             ["hang_up"] = new() { ["item"] = toHang },
             ["take_down"] = new() { ["item"] = toTake },
+            ["reread_document"] = new() { ["document"] = toReread },
             ["inspect"] = new() { ["fact"] = pairs.SelectMany(p => new[] { p.First!, p.Second! }).Distinct().OrderBy(f => f).ToArray() }
         }, news: news, loud: loud);
     }

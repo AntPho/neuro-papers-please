@@ -12,7 +12,7 @@ class Mover
 
     protected readonly AutoEnv env;  // protected = Decoder.cs, which is a Mover too, can use it
     protected readonly AutoInput input;
-    readonly string id;
+    protected readonly string id;
     readonly Where where;
     int drags;  // something that can't be moved shouldn't keep us busy
     readonly long deadline = Environment.TickCount64 + Auto.Ms(15_000);
@@ -79,4 +79,49 @@ class Mover
 
     // The boss gives these to hang on the wall. It says so on them.
     public static bool IsPlaque(play.day.booth.Paper paper) => paper.def.id.StartsWith("Plaque");
+}
+
+// Looks at a paper on the desk again: lifts it a bit, and after a moment puts it back in the same place. The game shows
+// nothing new then, but this way viewers can see what she is reading.
+class Looker : Mover
+{
+    const double Up = 14;  // in the game's pixels
+    app.vis.PointData? place;  // where it lay
+    bool lifted;
+    int tries;
+    long lookUntil;
+    readonly long end = Environment.TickCount64 + Auto.Ms(8000);
+
+    public Looker(AutoEnv env, AutoInput input, string id) : base(env, input, id, Where.Away) { }
+
+    public override bool Step()
+    {
+        if (!env.hasBooth() || Environment.TickCount64 > end) return true;
+        if (Environment.TickCount64 < lookUntil || env.isBoothWaitingOnSomething()) return false;  // time to read, or still moving
+        if (env.get_booth().autoFindPaper(id)?.deskItem is not { } item || !item.get_isOnDesk()) return true;
+        var now = item.autoUnclippedCenter();
+        place ??= new app.vis.PointData(now.x, now.y);
+        if (!lifted)
+        {
+            if (now.y > place.y - Up / 2 && tries++ < 5)
+            {
+                Drag(item, place.y - Up);
+                return false;
+            }
+            (lifted, tries) = (true, 0);
+            lookUntil = Environment.TickCount64 + Auto.Ms(900);
+            return false;
+        }
+        // The game doesn't always put it exactly where the mouse lets go, so look where it is
+        if (System.Math.Abs(now.x - place.x) <= 1 && System.Math.Abs(now.y - place.y) <= 1 || tries++ >= 5) return true;
+        Drag(item, place.y);
+        return false;
+    }
+
+    // If something lies on it, that is moved first.
+    void Drag(play.day.booth.DeskItem item, double y)
+    {
+        var drag = env.getDeskItemExposureDrag(item) ?? DeskItemDrag.drag(item, data.DeskItemPlacement.INNER, new app.vis.PointData(place!.x, y));
+        input.run(drag.toInputAction(0, null!));
+    }
 }

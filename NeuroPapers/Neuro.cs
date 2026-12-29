@@ -55,6 +55,7 @@ static class Neuro
         ["take_down"] = "Take something off the wall of your booth",
         ["inspect"] = "Highlight something that looks wrong in inspect mode. Then you choose what to compare it with. " +
             "If the two contradict each other, the traveller is questioned.",
+        ["reread_document"] = "Look at a document on your desk again, and get its text once more.",
         ["compare_with"] = "Highlight the second thing, to compare it with the first.",
         [Book] = "Read the rulebook: all rules, and the cities of every country.",
         ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records.",
