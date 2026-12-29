@@ -146,6 +146,8 @@ Start with `Tick` in `Auto.cs`: it runs every frame and calls everything else.
 
 The AI only knows what has been on screen, from that moment on. It gets the text of a paper when the paper is opened on the desk, and hears what people say as they say it. It can open the rulebook again to check the rules. From day 14 the page with wanted criminals stays open at the right, and the AI hears if one of the pictures looks like the person. Pictures are described in words, such as "looks like a woman, about 170 cm tall" or "this photo looks different from the person". Wrong dates, names, numbers and cities it has to find itself.
 
+[How the mod talks to the AI](HOW-IT-TALKS.md) shows every message in order, with real examples, and when each action is available. Handy for giving feedback too.
+
 ## License
 
 [MIT](LICENSE). The zip also contains [BepInEx](https://github.com/BepInEx/BepInEx), which has its own license (LGPL-2.1).
