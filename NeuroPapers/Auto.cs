@@ -288,6 +288,7 @@ static class Auto
         else if (!newDay)
         {
             env = new AutoEnv(Bootstrap!, null!);
+            known = null;
             StartCalling();
             // Nobody is here: first read what she hasn't seen today
             if (env.hasBooth() && !env.get_booth().autoIsWorking()) StartBriefing();
@@ -364,6 +365,7 @@ static class Auto
             if (UnderAttack(ref current)) return;
 
             TellCitations();
+            TellPutDown();
 
             // She can read the rulebook at any time. While briefing, Brief() opens it.
             if (BookAsked && !briefing) ReadBook();
@@ -499,13 +501,19 @@ static class Auto
         // For testing: NEURO_TEST_VISITORS=TIME_BOMBER,PRISON_GUARD_BOMB puts these at the front of the queue
         if (Environment.GetEnvironmentVariable("NEURO_TEST_VISITORS") is { Length: > 0 } queue && !queued)
         {
-            foreach (var id in queue.Split(",").Reverse()) env.getDay().travelerIds.insert(0, id);
+            // Some days start with an official, who walks into the checkpoint afterwards. The game waits for that, and nobody can
+            // be called if somebody else was first. So then these come second.
+            bool Official(string? id) => id != null && new[] { "BOSS", "SECRET_POLICE", "FRIENDLY_GUARD" }.Any(id.StartsWith);
+            var ids = env.getDay().travelerIds;
+            var at = ids.length > 0 && Official(ids[0]?.ToString()) && !Official(queue) ? 1 : 0;
+            foreach (var id in queue.Split(",").Reverse()) ids.insert(at, id);
             queued = true;
         }
         Story.NewDay(env.getDayId());  // Story.cs forgets what it knew of this day and later ones
         Plugin.Logger.LogInfo($"DAY is number {env.getDayId()}, attack planned: {(skipped ? env.getDay()?.attack?.ToString() : "?")}");
         toldToday.Clear();
         someoneToday = false;
+        known = null;
         rulesChecked = false;
         basicsTold = false;
         // The date is on the screen now too
@@ -1107,9 +1115,40 @@ static class Auto
         offered = names;
         var state = $"## On the counter, not opened yet\n- {string.Join("\n- ", closed.Values)}\n";
         Plugin.Logger.LogInfo($"ASK early {string.Join(", ", closed.Keys)}");
-        Neuro.Ask(state, "Which document do you open?", closed.Keys.ToList(), news: OnlyNew(state));
+        Neuro.Ask(state, "Which document do you open?", closed.Keys.ToList(), news: "");  // TellPutDown has just told her
     }
     static long nextOffer;
+
+    // What the ministry and the machines in the booth put down, and not the person.
+    static readonly string[] fromMachines = { "Citation", "Photo", "Fingerprints", "IdentityRecord", "VisaSlip", "SeizureSlip", "HintMissing",
+        "Transcript", "FilerEnvelope", "Rules", "Bulletin" };
+
+    // Tells her what somebody puts on the counter, at the moment it lies there: papers, but also money, notes, cards and tokens.
+    // Some of it only comes when they are leaving, after the last question about them.
+    static void TellPutDown()
+    {
+        if (Environment.TickCount64 < nextPutDown || env == null || !env.hasBooth()) return;
+        nextPutDown = Environment.TickCount64 + 100;
+        var papers = Papers();
+        // Before the first person of the day, or when she starts to play in the middle of one: all of this was here already.
+        // That person can be here before NewDay() has run, so look at the booth too.
+        if (known == null || !someoneToday && said.Count == 0 && !env.get_booth().autoIsWorking())
+        {
+            known = papers.Select(p => p.Pointer).ToHashSet();
+            return;
+        }
+        known.IntersectWith(papers.Select(p => p.Pointer));  // forget what is gone
+        // Something that is handed back is a new item for the game, so that is told too
+        var added = papers.Where(p => !known.Contains(p.Pointer) && !p.deskItem.get_isHidden() && !p.deskItem.get_isHiding()).ToList();
+        if (added.Count == 0 || added.Any(p => p.deskItem.autoIsAnimating())) return;  // still sliding: then the rest comes with it
+        known.UnionWith(added.Select(p => p.Pointer));
+        var names = added.Select(p => p.idWithIndex).Where(id => !fromMachines.Any(id.StartsWith)).OrderBy(id => id, StringComparer.Ordinal).ToList();
+        if (names.Count == 0) return;
+        Plugin.Logger.LogInfo($"PUT DOWN {string.Join(", ", names)}");
+        Happened($"They put {string.Join(", ", names)} on the counter.");
+    }
+    static long nextPutDown;
+    static HashSet<IntPtr>? known;  // the items that she has been told about, or that were here before. Null = look again
 
     // Tells her about a citation at the moment it is printed, and not when the next person comes.
     static void TellCitations()

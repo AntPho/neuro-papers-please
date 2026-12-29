@@ -33,13 +33,13 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
    You: What is the purpose of your trip?
    Them: Visiting.
    ```
-2. **The papers are on the counter.** Each one gets an action, such as `open_passport`. They can be opened while the person is still talking.
+2. **They put something on the counter.** The AI is told right away what it is.
    ```
-   ## On the counter, not opened yet
-   - EntryPermit
-   - IdSupplement
-   - Passport
+   They put EntryPermit, IdSupplement, Passport on the counter.
    ```
+   Each document gets an action, such as `open_passport`. They can be opened while the person is still talking.
+
+   The same message comes for everything else that somebody puts down, at any time: money, notes, cards, tokens, and things that they hand back. What the machines in the booth print isn't in it.
 3. **The whole message** comes once per person, and the other actions become available. See [below](#the-whole-message).
 4. **The AI opens a paper** and gets its text.
    ```
