@@ -440,12 +440,6 @@ static class Auto
                         again = Reread(command.First!);
                         AskAgain(0.3);
                     }
-                    else if (command.Name == "decode_ezic_papers")
-                    {
-                        mover = new Decoder(env!, input!);
-                        decoded++;
-                        AskAgain(0.3);
-                    }
                     else if (command.Name is Neuro.StartDay or Neuro.CallNext) (calling, mayCall, askedToCall) = (true, true, false);
                     else Begin(command);  // stamp, search, detain...
                 }
@@ -780,7 +774,8 @@ static class Auto
             .Select(p => Mover.Drag(env, p)).FirstOrDefault(d => d != null);
     }
 
-    // The two papers of the Ezic code, see Decoder.cs. She has to have seen both, and only needs to do it once.
+    // The two papers of the Ezic code, see Decoder.cs. This goes by itself, as soon as both have been seen and nobody
+    // is in the booth. Once is enough, because she remembers the names.
     static int decoded;  // how often she has tried. If it doesn't work, it won't work the next time either
     static bool CanDecode => decoded < 2 && !Story.KnowsCode && !env!.get_hasCarousel() &&
         new[] { Decoder.Sheet, Decoder.Card }.All(id => env.get_booth().autoFindPaper(id) is { } paper && !IsUnread(paper) && !paper.deskItem.get_isHidden());
@@ -1472,7 +1467,6 @@ static class Auto
         if (env.get_hasCarousel()) toHang = toTake = System.Array.Empty<string>();
         if (toHang.Length > 0) actions.Add("hang_up");
         if (toTake.Length > 0) actions.Add("take_down");
-        if (CanDecode) actions.Add("decode_ezic_papers");
         // They have everything back, so they are about to leave. Don't ask for her own things in that moment.
         if (cameBack != 0 && toReturn.Length == 0 && !canStamp && Environment.TickCount64 - cameBack < Ms(12_000))
         {
@@ -1740,6 +1734,14 @@ static class Auto
             {
                 askAfterReading = false;  // go on calling after it
                 reader = new PaperReader(env, input, left.idWithIndex, aside: true);
+                return;
+            }
+
+            if (!clicked && CanDecode)
+            {
+                Plugin.Logger.LogInfo("DECODE the Ezic papers");
+                mover = new Decoder(env, input);  // go on calling after it
+                decoded++;
                 return;
             }
 
