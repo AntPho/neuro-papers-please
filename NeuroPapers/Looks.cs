@@ -37,6 +37,10 @@ static class Looks
                 _ => "(seal, it looks the same as in the rulebook)"
             };
         }
+        // Easy to miss in text, because the look and the passport come in different messages. Nothing is said if they fit together.
+        // This isn't always a mistake in the passport: some people only look different. A search can tell.
+        if (paper == "Passport" && fact == "Gender" && value is ("M" or "F") && (value == "M") != face.spec.male)
+            return $"{value} (this doesn't look right, the person in front of you looks like {Sex(face.spec.male)})";
         if (value != "(picture)") return null;
         // Only says something if somebody on the wanted list has the same face. Whether that means anything is up to her.
         if (paper == "Bulletin" && fact.StartsWith("Criminal"))
