@@ -165,7 +165,8 @@ static class Auto
         bookReads = 0;
         Neuro.SetBook(true);
         told.Clear();
-        introduced = recap = false;
+        introduced = recap = toldCounter = false;
+        saidBefore = -1;
         Happened($"{(People.IsKnown ? People.Name : "A new person")} walks up to your booth.");
         // From here on: first wait for the papers (asking), then ask Neuro.
         if (askedToCall) Neuro.Cancel();  // an official came by himself
@@ -1224,16 +1225,25 @@ static class Auto
     {
         if (!Settings.FreeActions || !Settings.OpenDocuments || Environment.TickCount64 < nextOffer) return;
         nextOffer = Environment.TickCount64 + 250;
-        if (env!.isBoothWaitingOnSomething()) return;  // something is still moving
+        // Only the first message about the counter isn't silent. After that she knows it, and it would come together with
+        // another one. The first one waits until somebody speaks after the papers were put down. If nobody does, it isn't
+        // sent at all: then everything about this person follows within a second.
+        var first = !introduced && !toldCounter;
+        if (first ? saidBefore < 0 || said.Count <= saidBefore : env!.isBoothWaitingOnSomething()) return;  // something is still moving
         var closed = Closed();
         var names = string.Join(", ", closed.Values);
         if (names == "" || names == offered) return;
+        toldCounter = true;
         offered = names;
         var state = $"## On the counter, not opened yet\n- {string.Join("\n- ", closed.Values)}\n";
         Plugin.Logger.LogInfo($"ASK early {string.Join(", ", closed.Keys)}");
-        Neuro.Ask(state, "Which document do you open?", closed.Keys.ToList(), news: state, loud: true);
+        Neuro.Ask(state, "Which document do you open?", closed.Keys.ToList(), news: state, loud: first);
     }
     static long nextOffer;
+    static bool toldCounter;  // she has had that message about this person
+    // After that message, until the first conversation is over. Then the whole message comes, so a poke isn't needed.
+    public static bool FirstTalk => toldCounter && !introduced;
+    static int saidBefore = -1;  // how much was said when the papers were put down. -1 = there are none yet
 
     // What the ministry and the machines in the booth put down, and not the person.
     static readonly string[] fromMachines = { "Citation", "Photo", "Fingerprints", "IdentityRecord", "VisaSlip", "SeizureSlip", "HintMissing",
@@ -1262,6 +1272,7 @@ static class Auto
         if (names.Count == 0) return;
         Plugin.Logger.LogInfo($"PUT DOWN {string.Join(", ", names)}");
         Happened($"They put {string.Join(", ", names)} on the counter.");
+        if (saidBefore < 0) saidBefore = said.Count;  // see OfferDocuments
     }
     static long nextPutDown;
     static HashSet<IntPtr>? known;  // the items that she has been told about, or that were here before. Null = look again
@@ -1530,8 +1541,8 @@ static class Auto
         var news = OnlyNew(advice + Story.Text(), true) + OnlyNew(state, whole: Whole);
         // These parts mean that it is her turn, so they aren't silent and she can react right away. Not after a discrepancy:
         // then the person has just been questioned, and she can think about the answer.
-        var loud = !(recap && last!.Discrepancy) && new[] { "Rules in effect today", "On the counter, not opened yet",
-            "You have stamped their papers", "Your inspections of this traveller" }.Any(title => news.Contains($"## {title}"));
+        var loud = !introduced || !(recap && last!.Discrepancy) && new[] { "Rules in effect today", "You have stamped their papers",
+            "Your inspections of this traveller" }.Any(title => news.Contains($"## {title}"));
         introduced = true;
         recap = false;
         state = advice + Story.Text() + state;

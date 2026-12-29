@@ -184,6 +184,11 @@ static class Neuro
                 if (!Open()) return;
                 if (force < next + 1500) break;  // no poke just before the question itself
                 if (lastLoud != heard) continue;  // there was something in the meantime
+                if (Auto.FirstTalk && Environment.TickCount64 < force)  // the message with the rules comes right after this
+                {
+                    await Task.Delay(250);
+                    continue;
+                }
                 Poke();
                 (since, seconds) = (Environment.TickCount64, Settings.PokeSeconds);
             }
