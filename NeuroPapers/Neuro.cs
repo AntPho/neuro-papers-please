@@ -196,10 +196,97 @@ static class Neuro
             if (!Open() || canLeave) return;
             Plugin.Logger.LogInfo("ASK forced, she didn't act by herself");
         }
-        forcedAt = Environment.TickCount64;
-        // ephemeral_context: she doesn't have to remember all this text after answering.
-        await Send("actions/force", new { state = forced.State, query = forced.Query, ephemeral_context = true, action_names = Available });
+        await Force(forced.Query, Open);
         await KeepAsking(ask, count);
+    }
+
+    // ONE FORCE AT A TIME. Neuro can only handle one question that she has to answer (a force), and a second one causes
+    // problems. So this remembers the one that is still open, until she answers it with an action that succeeds. After an
+    // action that fails, she repeats it by herself, so then it stays open.
+    // When all of its actions are taken away, she drops it, but nothing tells us when. So then it still counts for a while.
+    sealed class OpenForce
+    {
+        public string[] Names = System.Array.Empty<string>();  // what she can answer it with
+        public HashSet<string> Left = new();  // the ones that weren't taken away since then
+        public long GoneAt;  // when the last one was taken away. 0 = there are still some
+    }
+    static OpenForce? openForce;
+    static readonly object ForceLock = new();
+    const int DropSeconds = 20;
+
+    // Whether one is still open. Only use this inside of lock (ForceLock).
+    static bool IsForced()
+    {
+        if (openForce is { GoneAt: not 0 } old && Environment.TickCount64 - old.GoneAt > DropSeconds * 1000)
+        {
+            Plugin.Logger.LogInfo("FORCE the old one counts as dropped");
+            openForce = null;
+        }
+        return openForce != null;
+    }
+
+    // Sends the question that she has to answer, but only when no other one is open. open = whether it is still needed.
+    static async Task Force(string query, Func<bool> open)
+    {
+        var told = false;
+        while (true)
+        {
+            bool sent = false, same = false;
+            await SendLock.WaitAsync();  // so her answer or another question can't come in between
+            try
+            {
+                var names = Available;
+                lock (ForceLock)
+                {
+                    if (!open()) return;
+                    if (!IsForced())
+                    {
+                        // The rulebook can be read at any time, so that one doesn't say whether the question is still there
+                        openForce = new() { Names = names, Left = names.Where(n => n != Book).ToHashSet() };
+                        sent = true;
+                    }
+                    else same = openForce!.Left.Overlaps(names);
+                }
+                // ephemeral_context: she doesn't have to remember all this text after answering.
+                if (sent) await SendNow("actions/force", new { state = forced.State, query, ephemeral_context = true, action_names = names });
+            }
+            finally { SendLock.Release(); }
+            if (sent || same) forcedAt = Environment.TickCount64;
+            if (sent) return;
+            // She has to wait for the question, but not for the news: she can use the new actions already.
+            if (!told)
+            {
+                told = true;
+                Plugin.Logger.LogInfo($"FORCE not now, another one is still open{(same ? ", and it has the same actions" : "")}");
+                if (hurry || !Settings.FreeActions) Tell($"{forced.State}\n{query}\n[Choose your next action: {string.Join(", ", Available)}]");
+                else Poke();
+            }
+            if (same) return;  // she can answer with the one that is open
+            await Task.Delay(250);
+        }
+    }
+
+    // An action with this name has succeeded, so that was her answer.
+    static void Answered(string? name)
+    {
+        lock (ForceLock) { if (openForce != null && openForce.Names.Contains(name)) openForce = null; }
+    }
+
+    // These actions were taken away.
+    static void Gone(string[] names)
+    {
+        lock (ForceLock)
+        {
+            if (openForce == null || openForce.GoneAt != 0) return;
+            openForce.Left.ExceptWith(names);
+            if (openForce.Left.Count == 0) openForce.GoneAt = Environment.TickCount64;
+        }
+    }
+
+    // Whether she answers a question that isn't there any more.
+    static bool IsLate(string? name)
+    {
+        lock (ForceLock) return IsForced() && openForce!.Names.Contains(name) && !openForce.Left.Contains(name!);
     }
 
     static long forcedAt;  // when she got the question that she has to answer. 0 = not yet
@@ -238,7 +325,8 @@ static class Neuro
     }
 
     // Gary drops a question if the AI fails to answer it a few times. Without this the game would wait forever.
-    // Only two more times: every question can cost tokens. ask and count tell if it is still the same question.
+    // This is a message and not the question again, because the first one may still be open, see Force().
+    // Only two times: every message can cost tokens. ask and count tell if it is still the same question.
     static async Task KeepAsking(int ask, int count)
     {
         bool Open() => waiting && ask == asks && count == refused;
@@ -252,8 +340,7 @@ static class Neuro
             await Task.Delay(40_000);  // a slow AI may still be thinking
             if (!Open()) return;
             Plugin.Logger.LogInfo($"ASK again, still no answer ({again} of 2)");
-            await Send("actions/force", new { state = forced.State, query = $"You haven't answered yet. {forced.Query}",
-                ephemeral_context = true, action_names = Available });
+            Tell($"You haven't answered yet. {forced.Query} [Choose your next action: {string.Join(", ", Available)}]");
         }
         await Task.Delay(40_000);
         if (Open()) Plugin.Logger.LogWarning("Neuro: still no answer, so I stop asking. In Gary, turn off the option that lets the " +
@@ -262,18 +349,17 @@ static class Neuro
 
     static (string State, string Query) forced;  // the last question, to ask it again
 
-    // Her answer wasn't accepted. Neuro tries again by herself, but other AIs may wait for a new question.
+    // Her answer wasn't accepted. If it was the answer to a question that she had to answer, Neuro tries again by herself.
+    // Otherwise she gets that question now.
     static async Task AskOnceMore(string error)
     {
         var (ask, count) = (asks, refused);
         await Task.Delay(8000);
         if (canLeave || !waiting || ask != asks || count != refused) return;  // she has answered, or it isn't needed any more
         Plugin.Logger.LogInfo("ASK again, the last answer wasn't accepted");
-        if (forcedAt == 0) forcedAt = Environment.TickCount64;
         try
         {
-            await Send("actions/force", new { state = forced.State, query = $"Your last choice wasn't possible: {error} Choose again. {forced.Query}",
-                ephemeral_context = true, action_names = Available });
+            await Force($"Your last choice wasn't possible: {error} Choose again. {forced.Query}", () => waiting && ask == asks && count == refused);
             await KeepAsking(ask, count);
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
@@ -350,6 +436,7 @@ static class Neuro
             // First take away what is gone or different...
             var old = registered.Where(r => !wanted.TryGetValue(r.Key, out var same) || same.Json != r.Value).Select(r => r.Key).ToArray();
             if (old.Length > 0) await Send("actions/unregister", new { action_names = old });
+            Gone(old);
             foreach (var name in old) registered.Remove(name);
             // ...then send what is new.
             var added = wanted.Where(w => !registered.ContainsKey(w.Key)).ToArray();
@@ -362,10 +449,16 @@ static class Neuro
     // Sends one message, as JSON.
     static async Task Send(string command, object data)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { command, game = "Papers, Please", data });
         await SendLock.WaitAsync();
-        try { await Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None); }
+        try { await SendNow(command, data); }
         finally { SendLock.Release(); }
+    }
+
+    // The same, for when we have the lock already.
+    static Task SendNow(string command, object data)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { command, game = "Papers, Please", data });
+        return Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
     }
 
     // Waits for messages from Neuro for as long as the connection is open.
@@ -405,6 +498,7 @@ static class Neuro
                     var open = Available.Contains(Book);
                     Plugin.Logger.LogInfo($"DECISION {Book} (accepted: {open})");
                     await Send("action/result", new { id, success = true, message = open ? "You read the rulebook." : "You can't read the rulebook right now." });
+                    Answered(name);
                     if (open) (Auto.BookAsked, lastLoud) = (true, 0);  // Auto.Tick() does the rest
                     continue;
                 }
@@ -415,8 +509,17 @@ static class Neuro
                     lastLoud = 0;
                     allowed = allowed.Where(a => a != name).ToArray();
                     await Send("action/result", new { id, success = true, message = "You open it next." });
+                    Answered(name);
                     Auto.AlsoOpen.Enqueue(name);
                     await Register();
+                    continue;
+                }
+                // An answer to an old question, while there is a new one already. With false she would try the old one again.
+                if (waiting && !allowed.Contains(name) && IsLate(name))
+                {
+                    Plugin.Logger.LogInfo($"DECISION {name} (too late)");
+                    await Send("action/result", new { id, success = true, message = "Too late, that isn't possible any more." });
+                    Answered(name);
                     continue;
                 }
                 var command = new Command(name ?? "");
@@ -461,6 +564,7 @@ static class Neuro
                     success = error == null, // false makes Neuro try again
                     message = error ?? (accepted ? adjusted ?? "Decision received." : "There is nothing to decide right now.")
                 });
+                if (error == null) Answered(name);
                 if (waiting && error != null)
                 {
                     refused++;
