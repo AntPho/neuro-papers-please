@@ -2,12 +2,13 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.6 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.2.7 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
-**New** and **Updated** mark what changed since version 0.2.5. There is a [short list](#what-changed-in-026) too.
+**New** and **Updated** mark what changed since version 0.2.6. There is a [short list](#what-changed-in-027) too.
 
-- [What changed in 0.2.6](#what-changed-in-026)
+- [What changed in 0.2.7](#what-changed-in-027)
 - [Words used here](#words-used-here)
+- [Calling people](#calling-people)
 - [One traveller, step by step](#one-traveller-step-by-step)
 - [Names of people](#names-of-people)
 - [The whole message](#the-whole-message)
@@ -18,17 +19,13 @@ This describes version 0.2.6 with the default settings. The examples are copied 
 - [Outside the normal work](#outside-the-normal-work)
 - [Giving feedback](#giving-feedback)
 
-## What changed in 0.2.6
+## What changed in 0.2.7
 
 | Part | Change | |
 |---|---|---|
-| [Loud info](#words-used-here) | Four kinds of messages are no longer silent, so the AI can react right away | **New** |
-| [`decode_ezic_papers`](#when-each-action-is-available) | Reads the names in the Ezic code. The AI is reminded when somebody with such a name comes. | **New** |
-| [Boss on days 10, 20 and 30](#outside-the-normal-work) | The AI hears that he is coming, and can clear its wall first | **New** |
-| [Step 8](#one-traveller-step-by-step) | The AI is told when the guards have taken somebody away | **New** |
-| [Names](#names-of-people) | People are called by their name once the AI knows it, not always `Them` | **Updated** |
-| [Poke times](#when-the-ai-has-to-act) | A poke every 5 to 7 seconds. Everything that isn't silent restarts that time. | **Updated** |
-| [Step 6](#one-traveller-step-by-step) | The result of an inspection where everything matches comes about 2 to 3 seconds sooner | **Updated** |
+| [`start_day`, `call_next_traveller`](#calling-people) | The AI opens the booth and calls people itself. If it doesn't, the mod does. | **New** |
+| [`reread_document`](#when-each-action-is-available) | Looks at an open paper again, and gives its text once more | **New** |
+| [`approve`](#when-each-action-is-available) | Also possible on a visa slip, when there is no passport | **Updated** |
 
 ## Words used here
 
@@ -37,10 +34,28 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
 | Word | Message | Meaning |
 |---|---|---|
 | Info | `context`, silent | The AI should know this, but doesn't have to react. Most messages are sent like this. |
-| Loud info | `context`, not silent | **New:** the AI should know this, and it is its turn. Used for the parts `On the counter, not opened yet`, `Rules in effect today` and `You have stamped their papers`, and for the result of an inspection where everything matches. |
+| Loud info | `context`, not silent | The AI should know this, and it is its turn. Used for the parts `On the counter, not opened yet`, `Rules in effect today` and `You have stamped their papers`, and for the result of an inspection where everything matches. **New:** also when the AI can call somebody, and for the text of `reread_document`. |
 | Poke | `context`, not silent | A short reminder that the AI can act now |
 | Forced question | `actions/force` | The AI has to choose. Contains the whole situation again. |
 | Available | `actions/register` | The AI can use this action from now on. `actions/unregister` takes it away. |
+
+## Calling people
+
+**New:** in earlier versions, the mod called everybody by itself. Now nobody comes before the AI calls them. Both messages are loud info.
+
+- **In the morning,** after the bulletin and the rulebook, the AI gets `start_day`:
+  ```
+  You are ready to open your booth. Nobody comes before you use start_day.
+  ```
+  The working time only starts then, so it loses nothing by waiting. If an official comes first, such as the boss on day 10, he comes by himself, and `start_day` follows after him.
+- **When somebody has left,** it gets `call_next_traveller`:
+  ```
+  Your booth is empty. Call the next person with call_next_traveller.
+  ```
+  The clock goes on while nobody is there. The description of the action says so.
+- **If the AI doesn't call anybody,** it gets pokes, and a forced question after 20 seconds. If there is no answer to that for 20 seconds, the mod calls the person.
+- An attack, or the end of the day, takes these actions away.
+- With `FreeActions = false`, the mod still calls everybody itself. That saves one AI request per person.
 
 ## One traveller, step by step
 
@@ -55,7 +70,7 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
    ```
    They put EntryPermit, IdSupplement, Passport on the counter.
    ```
-   Each document gets an action, such as `open_passport`. **Updated:** the list of what isn't opened yet follows as loud info, so the AI can open something right away:
+   Each document gets an action, such as `open_passport`. The list of what isn't opened yet follows as loud info, so the AI can open something right away:
    ```
    ## On the counter, not opened yet
    - EntryPermit
@@ -64,7 +79,7 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
    ```
 
    `They put ... on the counter.` also comes for everything else that somebody puts down, at any time: money, notes, cards, tokens, and things that they hand back. What the machines in the booth print isn't in it.
-3. **The whole message** comes once per person, and the other actions become available. **Updated:** it is loud info. See [below](#the-whole-message).
+3. **The whole message** comes once per person, and the other actions become available. It is loud info. See [below](#the-whole-message).
 4. **The AI opens a paper** and gets its text. This happens right away, also while the person is still talking.
    ```
    You look at Passport. It says:
@@ -98,11 +113,11 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
    ```
    If two things contradict each other, the person is questioned first, and this message is silent. The AI is poked about 2 seconds later.
 
-   **Updated:** if everything matches, it is loud info. It also comes sooner, because the mod no longer waits until the whole animation is over.
+   If everything matches, it is loud info.
    ```
    - Booth/Face vs Passport/Face: matching.
    ```
-7. **The AI stamps.** `approve` or `deny` only places the stamp. The papers stay on the desk. **Updated:** this message is loud info.
+7. **The AI stamps.** `approve` or `deny` only places the stamp. The papers stay on the desk. This message is loud info.
    ```
    ## You have stamped their papers
    - Passport: stamped DENIED, with a reason. It is still on your desk.
@@ -110,7 +125,7 @@ These are the messages of the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) 
    ```
 8. **The AI gives the papers back** with `return_documents`, and the person leaves.
 
-   After `detain`, the guards come instead. **New:** when they take the person out of the booth, the AI gets this as info:
+   After `detain`, the guards come instead. When they take the person out of the booth, the AI gets this as info:
    ```
    Traveller was detained.
    ```
@@ -125,7 +140,7 @@ After the whole message, the AI mostly gets only what is new.
 
 ## Names of people
 
-**Updated:** in earlier versions, everybody in the booth was called `Them`. Now the AI sees a name as soon as a player would know it too.
+The AI sees a name as soon as a player would know it too. Until then, the person has a general name.
 
 | Who | Before the AI knows them | After that |
 |---|---|---|
@@ -195,13 +210,13 @@ Once something new has been sent and the AI can act:
 | Time | What happens |
 |---|---|
 | About 2 seconds, or 5 to 7 seconds after loud info | First poke: `[Choose your next action: approve, deny, open_passport, inspect, ...]` |
-| **Updated:** every 5 to 7 seconds after that | Another poke (`PokeSeconds`, 6 by default) |
+| Every 5 to 7 seconds after that | Another poke (`PokeSeconds`, 6 by default) |
 | After 20 seconds without an action | Forced question (`ForceSeconds`) |
-| Still no answer | The question is repeated twice, after about 1 minute and 40 seconds later. Then the mod stops asking. |
+| Still no answer | The question is repeated twice, after about 1 minute and 40 seconds later. Then the mod stops asking. **New:** the question to call somebody is not repeated, see [Calling people](#calling-people). |
 
 - The AI can act at any time. It doesn't have to wait for a poke.
-- **Updated:** every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
-- `PokeSeconds` is saved in `NeuroPapers.cfg`. If you had an earlier version, the old value (4) stays until you change it.
+- Every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
+- `PokeSeconds` is saved in `NeuroPapers.cfg`. If you had version 0.2.5 or older, the old value (4) stays until you change it.
 - While the mod is busy on screen, for example stamping, the actions are taken away and the time doesn't count.
 - `check_rulebook` is no answer to a question, so the waiting starts again after it.
 - `compare_with`, attacks, the bomb and the evening are forced questions right away.
@@ -211,10 +226,13 @@ Once something new has been sent and the AI can act:
 
 | Action | Available when |
 |---|---|
+| `start_day` | **New:** in the morning, after the bulletin and the rulebook |
+| `call_next_traveller` | **New:** the booth is empty, and the day isn't over |
 | `open_...` | That paper is on the counter and not opened yet |
+| `reread_document` | **New:** a paper of this person lies open on the desk, also after stamping. It can be used as often as the AI wants. The mod lifts the paper for a moment, and the AI gets the text of the pages that it has seen. Not with `FreeActions = false`, because every question has the text in it then. |
 | `check_rulebook` | Before the first person of the day, and at most twice per person |
-| `approve` | There is a passport to stamp, or the slip that replaces a confiscated one |
-| `deny` | The same, also with a visa slip if there is no passport, and after an approval |
+| `approve` | There is a passport to stamp, or the slip that replaces a confiscated one. **Updated:** or a visa slip, if there is no passport. That slip is described as `for denials only`, like it is printed on it. |
+| `deny` | The same, and after an approval |
 | `inspect` | At least two known things can be compared. Comparisons that say nothing are left out. |
 | `compare_with` | Right after `inspect`, if more than one thing fits |
 | `stamp_reason` | From day 18, until the reason is stamped. It is refused if no discrepancy was found yet. |
@@ -225,8 +243,8 @@ Once something new has been sent and the AI can act:
 | `return_item` | The person gave something that can be handed back |
 | `give` | The person would take something that belongs to the AI |
 | `poison_passport` | The AI has the poison, and there is a passport to stamp |
-| `hang_up`, `take_down` | The AI has something that fits on the wall, or something hangs there. **Updated:** `take_down` is also there while the boss is on his way. |
-| `decode_ezic_papers` | **New:** the AI has seen both Ezic papers, the sheet of letters and the card with holes (from day 10), and hasn't decoded them yet |
+| `hang_up`, `take_down` | The AI has something that fits on the wall, or something hangs there. `take_down` is also there while the boss is on his way. |
+| `decode_ezic_papers` | The AI has seen both Ezic papers, the sheet of letters and the card with holes (from day 10), and hasn't decoded them yet |
 | `shoot`, `hold_fire` | During an attack, if the AI has the key of a gun |
 | `unscrew_bomb`, `cut_wires` | The bomb is in the booth |
 | `end_day` | In the evening |
@@ -274,8 +292,8 @@ Pictures are described in words. If there is only `(picture)`, the AI has to ins
 - **The first time something can be inspected that day:** a short explanation of how `inspect` works.
 - **Attack, bomb and evening:** one forced question with everything needed for it.
 - **Bombings on days 6 and 12:** `ALARM: the border is under attack! You can only watch from your booth.` Then what the bomber shouts, such as `Somebody outside shouts: FOR KOLECHIA!`, and `There is an explosion!` There is nothing to choose.
-- **The boss on days 10, 20 and 30** (**New**): `You see your boss coming towards the booth.` On day 10 it says `an official`, because the AI hasn't met him yet. If something of its own hangs on the wall, this follows: `On your wall: SonDrawing. You can still take things off with take_down before he is here.` The AI is poked, but doesn't have to do it. It isn't told that he only wants his plaques there.
-- **The Ezic code** (**New**): after `decode_ezic_papers`, the AI reads the names on screen, one after the other:
+- **The boss on days 10, 20 and 30:** `You see your boss coming towards the booth.` On day 10 it says `an official`, because the AI hasn't met him yet. If something of its own hangs on the wall, this follows: `On your wall: SonDrawing. You can still take things off with take_down before he is here.` The AI is poked, but doesn't have to do it. It isn't told that he only wants his plaques there.
+- **The Ezic code:** after `decode_ezic_papers`, the AI reads the names on screen, one after the other:
   ```
   You lay EzicHoles on EzicGrid, with the dots on top of each other. Through the holes you read: MIKHAIL* SARATOV
   You move it to the other dots. Now you read: STEPHENI GRAIRE*

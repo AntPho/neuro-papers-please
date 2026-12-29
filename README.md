@@ -6,6 +6,8 @@ The AI reads the papers as text and picks what to do. The mod then does it on sc
 
 The AI opens every document itself. It can choose several at once, and they stay on the desk until the person leaves. The rulebook is opened in the morning, and after that it only comes out for an inspection. When it isn't needed, it goes back into its slot. If it does nothing for a while, it has to choose something. It can approve or deny whenever it wants.
 
+The AI also starts the day and calls every traveller itself, with `start_day` and `call_next_traveller`. If it doesn't do that for about 40 seconds, the mod does it, so the game never stands still.
+
 Stamping goes in steps. `approve` and `deny` only place the stamp, and the papers stay on the desk until the AI uses `return_documents`. In between it can still inspect. An approval can be changed to a denial, but not the other way around, because the game counts a passport with both stamps as denied. From day 18 the game gives a citation for a denial without a reason stamp. That stamp (`stamp_reason`) can be tried at any time, but only works after inspecting a discrepancy. The mod reminds the AI of that rule once, but never tells it whether a person is allowed in.
 
 Plaques are read and then hung on the wall right away. Other things the AI may keep, such as a pennant or a photo, only go on the wall if it chooses `hang_up`, and `take_down` removes them again.
