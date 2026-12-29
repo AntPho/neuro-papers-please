@@ -1392,14 +1392,13 @@ static class Auto
                 "- Hidden items have a line of their own (something is taped to...). Inspect those against the contraband rule. If there is no such line, they carry nothing: go on checking the papers.\n";
 
         // Now make the list of what she may do. Only things that are possible at this moment.
-        // Without a passport the game gives a visa slip to stamp, for denials only
+        // Without a passport the game gives a visa slip to stamp. It says "for denial only", but the game takes both stamps.
         var canStamp = toStamp != null;
         var canInspect = env.canInspect();
         var actions = new List<string>();
         // A confiscated passport is replaced by a slip that can get both stamps
         var confiscated = toStamp?.idWithIndex.StartsWith("SeizureSlip") == true;
-        if (canStamp && (hasPassport || confiscated)) actions.Add("approve");
-        if (canStamp) actions.Add("deny");
+        if (canStamp) actions.AddRange(new[] { "approve", "deny" });
         actions.AddRange(closed.Keys);
         if (hasPassport && booth.filer != null && passport!.get_canConfiscate()) actions.Add("confiscate_passport");
         if (canStamp && hasPassport && !poisonUsed && env.findDeskItemWithId("Poison") != null && env.getNextPoisonDrag() != null)
@@ -1538,7 +1537,7 @@ static class Auto
             (wantsBack ? "This person would also take their papers back without a stamp. " : "") +
             (deciding ? "You have stamped their papers. If you are done, give everything back with return_documents. "
                 : confiscated ? "The passport is in the drawer, so your stamp goes on the slip that replaces it. "
-                : canStamp && !hasPassport ? "There is no passport to stamp, only a visa slip: deny the traveller with it. "
+                : canStamp && !hasPassport ? "There is no passport, so your stamp goes on the visa slip. "
                 : comparisons.Count > 0 && !hasPassport ? "There is no passport to stamp, so inspect what is missing. " : "") +
             (Settings.Hints && closed.Count > 0 ? $"You haven't opened these documents yet: {string.Join(", ", closed.Values)}. You can open the ones that you want to read. " : "");
         var query = daily + personal;
