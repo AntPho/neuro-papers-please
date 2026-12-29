@@ -122,11 +122,12 @@ static class Neuro
     //   actions     = the names of what she may pick
     //   news        = only what she doesn't know yet. If this is given, she may act freely first: she hears the news,
     //                 is poked now and then, and only gets the question that she has to answer if she does nothing.
+    //   loud        = the news isn't silent, so she can react right away. Otherwise a poke follows soon.
     //   optional    = she can also leave it. Then she is poked, but never gets the question that she has to answer.
     //   toPay, credits, toChoose = only for the evening, and for actions with something to pick, such as "inspect"
     public static async void Ask(string state, string query, List<string> actions,
         Dictionary<string, int>? toPay = null, int credits = 0,
-        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null, bool optional = false)
+        Dictionary<string, Dictionary<string, string[]>>? toChoose = null, string? news = null, bool optional = false, bool loud = false)
     {
         try
         {
@@ -143,7 +144,11 @@ static class Neuro
             forced = (state, query);
             waiting = true;  // before Register, because she can act as soon as she knows the actions
             await Register();
-            if (news is { Length: > 0 } && Settings.FreeActions) await Send("context", new { message = news, silent = true });
+            if (news is { Length: > 0 } && Settings.FreeActions)
+            {
+                if (loud) lastLoud = Environment.TickCount64;
+                await Send("context", new { message = news, silent = !loud });
+            }
             await Wait(ask);
         }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
@@ -160,17 +165,21 @@ static class Neuro
         {
             var force = Environment.TickCount64 + Settings.ForceSeconds * 1000;
             // The first poke comes soon after something new. Only the reminders after that take PokeSeconds.
-            var seconds = Settings.FirstPoke;
+            var (since, seconds) = (Environment.TickCount64, Settings.FirstPoke);
             while (true)
             {
-                var left = force - Environment.TickCount64;
-                // Not every time after exactly as long. No poke just before the question itself.
-                var pause = (long)(seconds * 1000 * (0.8 + Random.Shared.NextDouble() * 0.4));
-                await Task.Delay((int)System.Math.Max(0, System.Math.Min(left, pause)));
+                // Not every time after exactly as long: 5 to 7 seconds if the setting is 6.
+                var random = 0.83 + Random.Shared.NextDouble() * 0.34;
+                var next = since + (long)(seconds * 1000 * random);
+                // Something that wasn't silent is as good as a poke, so she gets the time to react to that first
+                var heard = lastLoud;
+                if (heard != 0) next = System.Math.Max(next, heard + (long)(Settings.PokeSeconds * 1000 * random));
+                await Task.Delay((int)System.Math.Max(0, System.Math.Min(force, next) - Environment.TickCount64));
                 if (!Open()) return;
-                if (left < pause + 1500) break;
+                if (force < next + 1500) break;  // no poke just before the question itself
+                if (lastLoud != heard) continue;  // there was something in the meantime
                 Poke();
-                seconds = Settings.PokeSeconds;
+                (since, seconds) = (Environment.TickCount64, Settings.PokeSeconds);
             }
             var rest = force - Environment.TickCount64;
             if (rest > 0) await Task.Delay((int)rest);
@@ -182,9 +191,14 @@ static class Neuro
         await KeepAsking(ask, count);
     }
 
+    static long lastLoud;  // when she got the last message that wasn't silent. 0 = she has done something since then
+    // Whether she had time to react to that.
+    public static bool CanPoke => lastLoud == 0 || Environment.TickCount64 - lastLoud > (Settings.PokeSeconds - 1) * 1000;
+
     // A short message that isn't silent, so an AI that waits for its turn gets one.
     public static void Poke()
     {
+        lastLoud = Environment.TickCount64;
         Plugin.Logger.LogInfo("ASK poke");
         Tell($"[Choose your next action: {string.Join(", ", Available)}]");
     }
@@ -252,6 +266,7 @@ static class Neuro
     // silent = just so she knows, she isn't expected to react to it
     public static async void Tell(string message, bool silent = false)
     {
+        if (!silent) lastLoud = Environment.TickCount64;
         try { await Send("context", new { message, silent }); }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
@@ -373,13 +388,14 @@ static class Neuro
                     var open = Available.Contains(Book);
                     Plugin.Logger.LogInfo($"DECISION {Book} (accepted: {open})");
                     await Send("action/result", new { id, success = true, message = open ? "You read the rulebook." : "You can't read the rulebook right now." });
-                    if (open) Auto.BookAsked = true;  // Auto.Tick() does the rest
+                    if (open) (Auto.BookAsked, lastLoud) = (true, 0);  // Auto.Tick() does the rest
                     continue;
                 }
                 // She has just opened a document, and wants to open another one too. That one is next.
                 if (!waiting && name != null && name.StartsWith(Open) && allowed.Contains(name))
                 {
                     Plugin.Logger.LogInfo($"DECISION {name} (accepted: True, next)");
+                    lastLoud = 0;
                     allowed = allowed.Where(a => a != name).ToArray();
                     await Send("action/result", new { id, success = true, message = "You open it next." });
                     Auto.AlsoOpen.Enqueue(name);
@@ -415,6 +431,7 @@ static class Neuro
                 if (accepted)
                 {
                     waiting = false;
+                    lastLoud = 0;
                     // She has chosen, so take the actions away. Only the other documents can still be opened.
                     allowed = command.Name.StartsWith(Open) ? allowed.Where(a => a.StartsWith(Open) && a != name).ToArray() : System.Array.Empty<string>();
                     hurry = false;

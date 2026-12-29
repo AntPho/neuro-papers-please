@@ -617,7 +617,7 @@ static class Auto
                 {
                     if (now < nextPoke) return;
                     nextPoke = now + Settings.PokeSeconds * 1000;
-                    if (nextPoke <= bookUntil) Neuro.Poke();
+                    if (nextPoke <= bookUntil && Neuro.CanPoke) Neuro.Poke();
                     return;
                 }
                 Plugin.Logger.LogInfo("DAY she didn't open the rulebook, so we do");
@@ -1211,7 +1211,7 @@ static class Auto
         offered = names;
         var state = $"## On the counter, not opened yet\n- {string.Join("\n- ", closed.Values)}\n";
         Plugin.Logger.LogInfo($"ASK early {string.Join(", ", closed.Keys)}");
-        Neuro.Ask(state, "Which document do you open?", closed.Keys.ToList(), news: "");  // TellPutDown has just told her
+        Neuro.Ask(state, "Which document do you open?", closed.Keys.ToList(), news: state, loud: true);
     }
     static long nextOffer;
 
@@ -1507,6 +1507,10 @@ static class Auto
         }
         var advice = Settings.Hints ? HowTo : "";
         var news = OnlyNew(advice + Story.Text(), true) + OnlyNew(state, whole: Whole);
+        // These parts mean that it is her turn, so they aren't silent and she can react right away. Not after a discrepancy:
+        // then the person has just been questioned, and she can think about the answer.
+        var loud = !(recap && last!.Discrepancy) && new[] { "Rules in effect today", "On the counter, not opened yet",
+            "You have stamped their papers", "Your inspections of this traveller" }.Any(title => news.Contains($"## {title}"));
         introduced = true;
         recap = false;
         state = advice + Story.Text() + state;
@@ -1556,7 +1560,7 @@ static class Auto
             ["hang_up"] = new() { ["item"] = toHang },
             ["take_down"] = new() { ["item"] = toTake },
             ["inspect"] = new() { ["fact"] = pairs.SelectMany(p => new[] { p.First!, p.Second! }).Distinct().OrderBy(f => f).ToArray() }
-        }, news: news);
+        }, news: news, loud: loud);
     }
 
     // Asks what to do with the time bomb, if there is something to do. The guard explains it, and Neuro

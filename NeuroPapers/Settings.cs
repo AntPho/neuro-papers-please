@@ -24,9 +24,9 @@ static class Settings
             "the end she has to choose. false = she has to choose right away, every time.").Value;
         OpenDocuments = file.Bind("Control", "OpenDocuments", true,
             "With FreeActions: true = Neuro opens every document herself. false = they are opened for her, which costs fewer AI requests.").Value;
-        PokeSeconds = System.Math.Max(2, file.Bind("Control", "PokeSeconds", 4,
-            "With FreeActions: about how many seconds between two pokes. The first one after something new always comes " +
-            "within 2 seconds. Every poke can cost an AI request.").Value);
+        PokeSeconds = System.Math.Max(2, file.Bind("Control", "PokeSeconds", 6,
+            "With FreeActions: about how many seconds between two pokes. After something new, such as a paper, the first " +
+            "one already comes after about 2 seconds. Every poke can cost an AI request.").Value);
         ForceSeconds = System.Math.Max(3, file.Bind("Control", "ForceSeconds", 20,
             "With FreeActions: seconds without an action until she has to choose.").Value);
         // Without FreeActions she hears nothing but the questions, so then they always have everything in them.
