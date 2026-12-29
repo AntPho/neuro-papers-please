@@ -1,6 +1,7 @@
 // THE MENUS: everything outside the booth.
 //
 
+using HarmonyLib;  // changes the game while it runs
 using app.ent;  // Ent: anything the game draws on the screen
 using play.save;  // SaveNode: one save in the list
 using play.screen;  // the different screens
@@ -58,6 +59,8 @@ static class Menu
             nextLook = now + 300;
             return Click(view);
         }
+        if (screen.TryCast<NewsScreen>() is { } paper) TellNews(paper);
+
         // Which button is next on this screen?
         var (name, button) = Choose(screen);
         if (button == null) { target = ""; return null; }
@@ -133,6 +136,25 @@ static class Menu
         return Click(next.worldRect());
     }
 
+    static IntPtr newspaper;  // the one she has heard already, by its address in memory
+
+    // Tells Neuro what is in the newspaper, as soon as it is on the screen.
+    static void TellNews(NewsScreen screen)
+    {
+        if (screen.Pointer == newspaper) return;
+        newspaper = screen.Pointer;
+        var articles = screen.day?.news?.articles;
+        if (articles == null) return;
+        // A headline and the line below it. Some don't fit on the page, so only what is printed.
+        var lines = Enumerable.Range(0, articles.length).Select(i => articles.__get(i)?.TryCast<data.NewsArticle>())
+            .Select(a => string.Join(" / ", new[] { a?.title, a?.sub }.Where(t => !string.IsNullOrWhiteSpace(t) && NewspaperPatches.Printed.Contains(t!))))
+            .Where(l => l != "").ToList();
+        if (lines.Count == 0) return;
+        var message = "You read the newspaper before work. It says:" + string.Concat(lines.Select(l => $"\n- {l}"));
+        Log(message);
+        Neuro.Tell(message, silent: true);
+    }
+
     // A click in the middle of a rectangle. 0 = no delay.
     public static test.auto.Action Click(app.vis.Rect rect) =>
         test.auto.Action.Click(0, new app.vis.PointData(rect.x + rect.w / 2, rect.y + rect.h / 2));
@@ -179,6 +201,7 @@ static class Menu
         Night.Reset();
         page = -1;
         target = "";  // the next newspaper has the same button again: don't add up the clicks of all days
+        newspaper = IntPtr.Zero;  // and it may get the same address
         return true;
     }
 
@@ -243,5 +266,29 @@ static class Menu
             if (Find(child, id) is { } found) return found;  // or somewhere inside this one
         }
         return null;
+    }
+}
+
+// The game makes one picture of the newspaper. These patches remember the texts that it puts on there.
+[HarmonyPatch]
+static class NewspaperPatches
+{
+    internal static readonly HashSet<string> Printed = new();
+    static bool printing;
+
+    [HarmonyPrefix, HarmonyPatch(typeof(play.day.DayNewsImage), "make")]
+    static void Start()
+    {
+        printing = true;
+        Printed.Clear();
+    }
+
+    [HarmonyFinalizer, HarmonyPatch(typeof(play.day.DayNewsImage), "make")]
+    static void Stop() => printing = false;
+
+    [HarmonyPostfix, HarmonyPatch(typeof(app.vis.Visual), "renderToImage")]
+    static void Print(app.vis.Visual __instance)
+    {
+        if (printing && __instance.TryCast<app.vis.Text>()?.text is { } text) Printed.Add(text);
     }
 }

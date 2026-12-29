@@ -210,6 +210,7 @@ Pictures are described in words. If there is only `(picture)`, the AI has to ins
 
 ## Outside the normal work
 
+- **Before a day:** what is printed in the newspaper: `You read the newspaper before work. It says: ...`
 - **Start of a day:** the date, the bulletin and the rulebook. If the rules changed, a list of what is new and what is gone. If the AI lost this day before, why.
 - **The first time something can be inspected that day:** a short explanation of how `inspect` works.
 - **Attack, bomb and evening:** one forced question with everything needed for it.
