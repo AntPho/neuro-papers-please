@@ -2,7 +2,7 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.4 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.2.5 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
 - [One traveller, step by step](#one-traveller-step-by-step)
 - [The whole message](#the-whole-message)
