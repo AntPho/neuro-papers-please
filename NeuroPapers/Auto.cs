@@ -241,7 +241,7 @@ static class Auto
 
     // Tells Neuro right away what happens in the booth, so she can follow it live. The questions still
     // have the conversation in them too. Silent: she isn't asked to react to every line.
-    static void Happened(string what)
+    internal static void Happened(string what)
     {
         if (!playing || !Neuro.Connected) return;
         told.Add("- " + what);  // see OnlyNew
