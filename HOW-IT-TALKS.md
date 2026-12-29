@@ -25,6 +25,8 @@ This describes version 0.2.9 with the default settings. The examples are copied 
 |---|---|---|
 | [`return_documents`](#when-a-choice-is-refused) | The warning about a missing reason stamp only comes if there is a reason to find | **Updated** |
 | [`You have stamped their papers`](#one-traveller-step-by-step) | The line about a missing reason stamp is shorter, and no longer tells the AI to inspect | **Updated** |
+| [`Rules in effect today`](#the-whole-message) | From day 24, it starts with the rule about confiscating passports | **Updated** |
+| [`search`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
 
 ## Words used here
 
@@ -202,6 +204,10 @@ You are the border inspector. Check the traveller's papers, then pick your next 
 
 - Parts that don't apply are left out. The wanted list (`Bulletin (page criminals)`), for example, starts on day 14.
 - If the country isn't known yet, its rulebook page comes later.
+- **Updated:** from day 24, `Rules in effect today` starts with the rule about confiscating passports. The words are from the rulebook, where it has a page of its own. From day 28 it is about all Arstotzkan passports:
+  ```
+  - CONFISCATE ARSTOTZKAN PASSPORTS BELONGING TO ALTAN RESIDENTS. Use confiscate_passport for that, before you detain them or give the papers back.
+  ```
 - With `RepeatRules = false`, the AI only gets the parts and lines that are new.
 
 ## When the AI has to act
@@ -239,7 +245,7 @@ Once something new has been sent and the AI can act:
 | `compare_with` | Right after `inspect`, if more than one thing fits |
 | `stamp_reason` | From day 18, until the reason is stamped. It is refused if no discrepancy was found yet. |
 | `return_documents` | After stamping, or before it if the person asks for the papers |
-| `fingerprint`, `search` | The game shows that button |
+| `fingerprint`, `search` | The game shows that button. **Updated:** the description of `search` ends with `Used to clarify discrepancy.` |
 | `detain` | The game shows that button. From day 9, its description ends with `You will get bonus credits from guard for detaining.` The first visitor of that day is the guard who offers this. |
 | `confiscate_passport` | The booth has the drawer (from day 24) and the game allows it for this passport |
 | `return_item` | The person gave something that can be handed back |
