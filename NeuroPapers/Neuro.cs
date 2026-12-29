@@ -59,7 +59,7 @@ static class Neuro
         ["compare_with"] = "Highlight the second thing, to compare it with the first.",
         [Book] = "Read the rulebook: all rules, and the cities of every country.",
         ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records.",
-        ["search"] = "Search the traveller with the scanner for hidden items.",
+        ["search"] = "Search the traveller with the scanner for hidden items. Used to clarify discrepancy.",
         ["detain"] = "Have the guards arrest the traveller, instead of approving or denying.",
         ["decode_ezic_papers"] = "Lay the EZIC card with holes on the EZIC sheet of letters, and read what shows through the holes.",
         ["return_item"] = "Hand something back to the person in front of you, who gave it to you.",
