@@ -65,9 +65,13 @@ class PaperReader
             Plugin.Logger.LogWarning($"READ {Id}: couldn't see everything");
             return true;
         }
-        if (now < lookUntil || env.isBoothWaitingOnSomething()) return false;  // give people time to read
+        if (now < lookUntil) return false;  // give people time to read
 
         var paper = env.get_booth().autoFindPaper(Id);
+        // The booth also counts as waiting while somebody is talking. A player can already take the papers then, so for those
+        // only wait until this one lies still.
+        if (paper != null && Auto.IsTheirs(paper) ? paper.deskItem.autoIsAnimating() || paper.deskItem.get_isHiding()
+            : env.isBoothWaitingOnSomething()) return false;
         if (paper == null) return true; // gone again
         if (!Opened) return Open(paper);
 
