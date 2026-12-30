@@ -58,7 +58,7 @@ static class Neuro
         ["reread_document"] = "Look at a document on your desk again, and get its text once more.",
         ["compare_with"] = "Highlight the second thing, to compare it with the first.",
         [Book] = "Read the rulebook: all rules, and the cities of every country.",
-        ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records.",
+        ["fingerprint"] = "Take the traveller's fingerprints, to compare them with the records. Use to verify identity to clarify discovered discrepancy.",
         ["search"] = "Search the traveller with the scanner for hidden items. Used to clarify discrepancy.",
         ["detain"] = "Have the guards arrest the traveller, instead of approving or denying.",
         ["return_item"] = "Hand something back to the person in front of you, who gave it to you.",

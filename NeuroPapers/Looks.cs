@@ -42,6 +42,7 @@ static class Looks
         if (paper == "Passport" && fact == "Gender" && value is ("M" or "F") && (value == "M") != face.spec.male)
             return $"{value} (this doesn't look right, the person in front of you looks like {Sex(face.spec.male)})";
         if (value != "(picture)") return null;
+        if (fact is "Fingerprints" or "Thumbprint") return Prints(boothEnv, paper, path);
         // Only says something if somebody on the wanted list has the same face. Whether that means anything is up to her.
         if (paper == "Bulletin" && fact.StartsWith("Criminal"))
             return Wanted(boothEnv, path) == face.spec.toString() ? "(picture, this looks like the person in front of you)" : null;
@@ -63,6 +64,29 @@ static class Looks
             null => null
         };
         return null;
+    }
+
+    // Every fingerprint is one of ten patterns, and the text of the game is the numbers of the five patterns that are drawn.
+    // Compares the prints that were just taken with the papers of this traveller, as soon as both have been open on the desk.
+    // It only says whether they look the same. What that means is up to her, and she still has to inspect it.
+    static string? Prints(BoothEnv boothEnv, string paper, string path)
+    {
+        const string Taken = "Fingerprints";
+        if (paper != Taken)
+            return !Auto.WasRead(Taken) || Same(boothEnv, path) is not { } same ? null
+                : $"(picture, {(same ? "the same as" : "different from")} the {(path.EndsWith("/Thumbprint") ? "thumb of the " : "")}fingerprints you took)";
+        var looks = new[] { "IdentityRecord/Fingerprints", "AsylumGrant/Fingerprints", "IdSupplement/Thumbprint" }
+            .Where(p => Auto.WasRead(p[..p.IndexOf('/')])).Select(p => (Path: p, Same: Same(boothEnv, p))).Where(p => p.Same != null)
+            .Select(p => $"{(p.Same == true ? "the same as" : "different from")} {p.Path}").ToList();
+        return looks.Count == 0 ? null : $"(picture, {string.Join(", ", looks)})";
+    }
+
+    // Whether these prints look like the ones that were taken. Null if one of them isn't there.
+    static bool? Same(BoothEnv boothEnv, string path)
+    {
+        var (taken, other) = (boothEnv.getFactValueText("Fingerprints/Fingerprints", ""), boothEnv.getFactValueText(path, ""));
+        if (string.IsNullOrEmpty(taken) || string.IsNullOrEmpty(other)) return null;
+        return path.EndsWith("/Thumbprint") ? taken[0] == other[0] : taken == other;  // only the thumb is drawn there
     }
 
     // The face in one of the pictures on the wanted list. Its value is the number of the criminal.

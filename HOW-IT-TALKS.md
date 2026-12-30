@@ -2,11 +2,11 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.9 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.2.10 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
-**New** and **Updated** mark what changed since version 0.2.8. There is a [short list](#what-changed-in-029) too.
+**New** and **Updated** mark what changed since version 0.2.9. There is a [short list](#what-changed-in-0210) too.
 
-- [What changed in 0.2.9](#what-changed-in-029)
+- [What changed in 0.2.10](#what-changed-in-0210)
 - [Words used here](#words-used-here)
 - [Calling people](#calling-people)
 - [One traveller, step by step](#one-traveller-step-by-step)
@@ -19,17 +19,12 @@ This describes version 0.2.9 with the default settings. The examples are copied 
 - [Outside the normal work](#outside-the-normal-work)
 - [Giving feedback](#giving-feedback)
 
-## What changed in 0.2.9
+## What changed in 0.2.10
 
 | Part | Change | |
 |---|---|---|
-| [`return_documents`](#when-a-choice-is-refused) | The warning about a missing reason stamp only comes if there is a reason to find | **Updated** |
-| [`You have stamped their papers`](#one-traveller-step-by-step) | The line about a missing reason stamp is shorter, and no longer tells the AI to inspect | **Updated** |
-| [`Rules in effect today`](#the-whole-message) | From day 24, it starts with the rule about confiscating passports | **Updated** |
-| [`search`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
-| [The Ezic code](#outside-the-normal-work) | The mod decodes it by itself. The action `decode_ezic_papers` is gone. | **Updated** |
-| [`hang_up`, `take_down`](#when-each-action-is-available) | If the shutter is down, the mod opens it first. No new messages. | **Updated** |
-| [Forced questions](#one-forced-question-at-a-time) | Never more than one at a time | **Updated** |
+| [Fingerprints](#names-of-facts) | Once they are taken, the text says whether they look the same as on the other papers | **Updated** |
+| [`fingerprint`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
 
 ## Words used here
 
@@ -128,7 +123,7 @@ Nobody comes before the AI calls them. Both messages are loud info.
    - Passport: stamped DENIED, with a reason. It is still on your desk.
    If you are done, give everything back with return_documents.
    ```
-   **Updated:** from day 18, a denial without a reason stamp adds this line: `There is no REASON FOR DENIAL stamp on it.` If the AI has already found a discrepancy, it is this one: `The REASON FOR DENIAL stamp is available now.`
+   From day 18, a denial without a reason stamp adds this line: `There is no REASON FOR DENIAL stamp on it.` If the AI has already found a discrepancy, it is this one: `The REASON FOR DENIAL stamp is available now.`
 8. **The AI gives the papers back** with `return_documents`, and the person leaves.
 
    After `detain`, the guards come instead. When they take the person out of the booth, the AI gets this as info:
@@ -207,7 +202,7 @@ You are the border inspector. Check the traveller's papers, then pick your next 
 
 - Parts that don't apply are left out. The wanted list (`Bulletin (page criminals)`), for example, starts on day 14.
 - If the country isn't known yet, its rulebook page comes later.
-- **Updated:** from day 24, `Rules in effect today` starts with the rule about confiscating passports. The words are from the rulebook, where it has a page of its own. From day 28 it is about all Arstotzkan passports:
+- From day 24, `Rules in effect today` starts with the rule about confiscating passports. The words are from the rulebook, where it has a page of its own. From day 28 it is about all Arstotzkan passports:
   ```
   - CONFISCATE ARSTOTZKAN PASSPORTS BELONGING TO ALTAN RESIDENTS. Use confiscate_passport for that, before you detain them or give the papers back.
   ```
@@ -222,7 +217,7 @@ Once something new has been sent and the AI can act:
 | About 2 seconds, or 5 to 7 seconds after loud info | First poke: `[Choose your next action: approve, deny, open_passport, inspect, ...]` |
 | Every 5 to 7 seconds after that | Another poke (`PokeSeconds`, 6 by default) |
 | After 20 seconds without an action | Forced question (`ForceSeconds`) |
-| Still no answer | **Updated:** two reminders as loud info, `You haven't answered yet. ...`, after about 1 minute and 40 seconds later. Before, the question itself was sent again. Then the mod stops asking. The question to call somebody is not repeated, see [Calling people](#calling-people). |
+| Still no answer | Two reminders as loud info, `You haven't answered yet. ...`, after about 1 minute and 40 seconds later. Then the mod stops asking. The question to call somebody is not repeated, see [Calling people](#calling-people). |
 
 - The AI can act at any time. It doesn't have to wait for a poke.
 - Every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
@@ -235,7 +230,7 @@ Once something new has been sent and the AI can act:
 
 ### One forced question at a time
 
-**Updated:** the Neuro SDK can only handle one `actions/force` at a time, so the mod never sends a second one while another is open.
+The Neuro SDK can only handle one `actions/force` at a time, so the mod never sends a second one while another is open.
 
 - A question is done when one of its actions gets `success: true`. After `success: false` it stays open, because Neuro repeats it by herself.
 - **If something new needs an answer meanwhile,** such as an attack, its actions are available right away. The situation is sent as loud info, and the forced question follows when the old one is done.
@@ -257,13 +252,13 @@ Once something new has been sent and the AI can act:
 | `compare_with` | Right after `inspect`, if more than one thing fits |
 | `stamp_reason` | From day 18, until the reason is stamped. It is refused if no discrepancy was found yet. |
 | `return_documents` | After stamping, or before it if the person asks for the papers |
-| `fingerprint`, `search` | The game shows that button. **Updated:** the description of `search` ends with `Used to clarify discrepancy.` |
+| `fingerprint`, `search` | The game shows that button. **Updated:** the description of `fingerprint` ends with `Use to verify identity to clarify discovered discrepancy.` The one of `search` ends with `Used to clarify discrepancy.` |
 | `detain` | The game shows that button. From day 9, its description ends with `You will get bonus credits from guard for detaining.` The first visitor of that day is the guard who offers this. |
 | `confiscate_passport` | The booth has the drawer (from day 24) and the game allows it for this passport |
 | `return_item` | The person gave something that can be handed back |
 | `give` | The person would take something that belongs to the AI |
 | `poison_passport` | The AI has the poison, and there is a passport to stamp |
-| `hang_up`, `take_down` | The AI has something that fits on the wall, or something hangs there. `take_down` is also there while the boss is on his way. **Updated:** if the shutter is down, the mod opens it first, because the wall is behind it. |
+| `hang_up`, `take_down` | The AI has something that fits on the wall, or something hangs there. `take_down` is also there while the boss is on his way. If the shutter is down, the mod opens it first, because the wall is behind it. |
 | `shoot`, `hold_fire` | During an attack, if the AI has the key of a gun |
 | `unscrew_bomb`, `cut_wires` | The bomb is in the booth |
 | `end_day` | In the evening |
@@ -272,14 +267,14 @@ The list to pick from (the `enum` in the schema) only has what is possible at th
 
 ## When a choice is refused
 
-The answer to the action then has `success: false` and one of these messages. If the AI doesn't choose again within 8 seconds, it gets a forced question that starts with the reason. **Updated:** if a forced question is still open, it gets a poke instead.
+The answer to the action then has `success: false` and one of these messages. If the AI doesn't choose again within 8 seconds, it gets a forced question that starts with the reason. If a forced question is still open, it gets a poke instead.
 
 | Situation | Message |
 |---|---|
 | The action isn't available | `That action isn't available right now.` |
 | A value that isn't in the list | `'...' isn't possible. Pick one of: ...` |
 | `stamp_reason` without a discrepancy | `The REASON FOR DENIAL stamp isn't there yet. Find the reason first: inspect what is wrong.` It also names the papers that are still closed. |
-| `return_documents` after a denial without a reason, from day 18 | `The denial has no reason stamp yet, and that gets you a citation. ...` Only once: the second time it is accepted. **Updated:** only if something is really wrong with this person. Otherwise the first try is accepted, because there is no reason to find. |
+| `return_documents` after a denial without a reason, from day 18 | `The denial has no reason stamp yet, and that gets you a citation. ...` Only once: the second time it is accepted. Only if something is really wrong with this person. Otherwise the first try is accepted, because there is no reason to find. |
 | `approve` while the AI itself says that something is wrong | `You say that something is wrong. ...` At most twice. |
 | `end_day` with too many bills | How much is too much. The third time, the mod pays in the given order until the money is gone. |
 
@@ -302,7 +297,14 @@ Everything that can be inspected has a name in brackets, made of the paper and t
 | `Bulletin/Criminal0` to `Criminal2` | The wanted criminals |
 | `Passport/...`, `EntryPermit/...`, ... | A field on that paper |
 
-Pictures are described in words. If there is only `(picture)`, the AI has to inspect it to find out more, for example with fingerprints.
+Pictures are described in words. If there is only `(picture)`, the AI has to inspect it to find out more.
+
+**Updated:** fingerprints are compared with the other papers in words, as soon as the AI has seen both. Before, it was only `(picture)`. It is about what a player can see, like with photos and seals. The AI still has to inspect them to report a difference.
+```
+- [Fingerprints/Fingerprints] (picture, the same as IdentityRecord/Fingerprints, different from AsylumGrant/Fingerprints)
+- [IdentityRecord/Fingerprints] (picture, the same as the fingerprints you took)
+- [IdSupplement/Thumbprint] (picture, different from the thumb of the fingerprints you took)
+```
 
 ## Outside the normal work
 
@@ -312,7 +314,7 @@ Pictures are described in words. If there is only `(picture)`, the AI has to ins
 - **Attack, bomb and evening:** one forced question with everything needed for it. If another one is still open, see [above](#one-forced-question-at-a-time).
 - **Bombings on days 6 and 12:** `ALARM: the border is under attack! You can only watch from your booth.` Then what the bomber shouts, such as `Somebody outside shouts: FOR KOLECHIA!`, and `There is an explosion!` There is nothing to choose.
 - **The boss on days 10, 20 and 30:** `You see your boss coming towards the booth.` On day 10 it says `an official`, because the AI hasn't met him yet. If something of its own hangs on the wall, this follows: `On your wall: SonDrawing. You can still take things off with take_down before he is here.` The AI is poked, but doesn't have to do it. It isn't told that he only wants his plaques there.
-- **The Ezic code:** **Updated:** there is no action for this anymore. Once the AI has seen both Ezic papers, the sheet of letters and the card with holes (from day 10), the mod lays them on each other as soon as the booth is empty. That happens once. The AI gets the names as info, one after the other:
+- **The Ezic code:** the mod does this by itself. Once the AI has seen both Ezic papers, the sheet of letters and the card with holes (from day 10), the mod lays them on each other as soon as the booth is empty. That happens once. The AI gets the names as info, one after the other:
   ```
   You lay EzicHoles on EzicGrid, with the dots on top of each other. Through the holes you read: MIKHAIL* SARATOV
   You move it to the other dots. Now you read: STEPHENI GRAIRE*

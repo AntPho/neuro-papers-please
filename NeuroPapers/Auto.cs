@@ -96,7 +96,7 @@ static class Auto
         "- Today's date is Booth/Clock.\n" +
         "- What the traveller said is Speech/Purpose and Speech/Duration. Compare it with the papers.\n" +
         "- If a rule says that people must be searched, compare Booth/Face with that rule. Then you can use search.\n" +
-        "- Fingerprints, and pictures without a description, can only be checked by inspecting them.";
+        "- Pictures without a description can only be checked by inspecting them.";
     static bool basicsTold;
 
     // Advice, only with the setting Hints. Sent once a day, and with every question that she has to answer.
@@ -108,7 +108,7 @@ static class Auto
         "- If a rule says that people from a country must be searched, inspect Booth/Face against that rule, then search them.\n" +
         "- Numbers must match exactly, also the weight. Names may be written in another order.\n" +
         "- Pictures are described in words: how the person looks, and what the photos and seals look like. Compare that with the papers too, such as the sex and height.\n" +
-        "- Fingerprints and pictures without a description can only be checked by inspecting them.\n" +
+        "- Pictures without a description can only be checked by inspecting them.\n" +
         "- You read the bulletin and the rulebook when you opened them. Only the rulebook page of this person's country is repeated here. Use check_rulebook to read everything again, but only if you need it.\n" +
         "- Nobody tells you when something is wrong. Read the papers and find the mistakes yourself.\n" +
         "- You can read text yourself, so don't inspect what is fine. If something looks wrong, inspect that before you approve.\n" +
@@ -960,6 +960,10 @@ static class Auto
         return Papers().Where(p => IsUnread(p) && !(she && Closed().ContainsValue(p.idWithIndex)) && !(talking && before.Contains(p.idWithIndex)))
             .OrderBy(p => p.def.id == "Passport" ? 0 : 1).FirstOrDefault()?.idWithIndex;
     }
+
+    // Whether this paper is here, and everything on it has been open on the desk.
+    internal static bool WasRead(string id) => env?.get_booth().autoFindPaper(id) is { } paper && !paper.deskItem.get_isHidden() &&
+        Desk.Pages(env, paper) is { Count: > 0 } pages && pages.All(p => IsShown(paper, p.Page, p.Text));
 
     // Whether there is something on this paper that hasn't been open on the desk yet: a page with
     // text, or the other side of a photo.
