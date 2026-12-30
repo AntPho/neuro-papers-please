@@ -162,6 +162,10 @@ The AI only knows what has been on screen, from that moment on. It gets the text
 
 [How the mod talks to the AI](HOW-IT-TALKS.md) shows every message in order, with real examples, and when each action is available. Handy for giving feedback too.
 
+## Thanks
+
+A big thank you to **vituha**, who tested the mod again and again and gave detailed feedback. Many of the improvements since the first versions come from those ideas.
+
 ## License
 
 [MIT](LICENSE). The zip also contains [BepInEx](https://github.com/BepInEx/BepInEx), which has its own license (LGPL-2.1).
