@@ -103,7 +103,17 @@ You need the .NET SDK 6 or newer, and the game with BepInEx in it. The easiest w
    dotnet build NeuroPapers/NeuroPapers.csproj
    ```
 
-To make the zip for a release, run `powershell -ExecutionPolicy Bypass -File make-release.ps1`. It ends up in the `release` folder.
+The custom characters are a mod of their own, in [NeuroCharacters](NeuroCharacters/Plugin.cs). To build that one:
+
+1. Extract `NeuroCharacters-<version>.zip` from [Releases](https://github.com/AntPho/neuro-papers-please/releases) into the game folder. The pictures and texts of the characters are only in there, because the artwork isn't covered by the license of this repository.
+2. Set `GameDir` in [NeuroCharacters.csproj](NeuroCharacters/NeuroCharacters.csproj) too.
+3. Close the game and build. This copies `NeuroCharacters.dll` into the game:
+
+   ```
+   dotnet build NeuroCharacters/NeuroCharacters.csproj
+   ```
+
+To make the zip for a release of the main mod, run `powershell -ExecutionPolicy Bypass -File make-release.ps1`. It ends up in the `release` folder.
 
 ## Testing on copied saves
 
