@@ -104,6 +104,33 @@ static class Story
         done.Clear();
     }
 
+    // The days she lost because of money, for the slower clock (see Menu.ExtraTime). This isn't told to her, so it has its own file.
+    // Day = the last day she lost like that, Times = how often, From = the earliest day she went back to.
+    internal record Money(int Day, int Times, int From);
+    static readonly string MoneyFile = Path.ChangeExtension(FileName, ".money.json");
+    static Money? broke = LoadMoney();
+    internal static Money? Broke
+    {
+        get => broke;
+        set
+        {
+            if (value == broke) return;
+            broke = value;
+            try
+            {
+                if (value == null) File.Delete(MoneyFile);
+                else File.WriteAllText(MoneyFile, JsonSerializer.Serialize(value));
+            }
+            catch (Exception e) { Plugin.Logger.LogWarning($"STORY not saved: {e.Message}"); }
+        }
+    }
+
+    static Money? LoadMoney()
+    {
+        try { return JsonSerializer.Deserialize<Money>(File.ReadAllText(MoneyFile)); }
+        catch (Exception) { return null; }  // she hasn't lost like that
+    }
+
     // The memories as text for Neuro, or nothing if there are none.
     public static string Text() => Lessons() +
         Section("What you remember of earlier visitors", memories.Where(IsCode).Concat(memories.Where(m => !m.Lasting && !IsCode(m)).TakeLast(Shown)).Select(m => $"Day {m.Day}: {m.Text}"));
