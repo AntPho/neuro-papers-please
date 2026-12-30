@@ -128,7 +128,7 @@ $env:NEURO_STORY_FILE = "C:\temp\test-story.json"
 
 | Environment variable | What it does |
 |---|---|
-| `NEURO_TEST_DAY` | Loads the save of this day instead of the latest one, until the AI loses |
+| `NEURO_TEST_DAY` | Loads the save of this day instead of the latest one, until the AI loses. `1` starts a new game, the saves stay. |
 | `NEURO_SKIP_DAY` | Jumps to this day right after loading |
 | `NEURO_SKIP_TRAVELER` | Jumps to a visitor by the game's own name, such as `RESISTER` |
 | `NEURO_TEST_VISITORS` | Puts these visitors at the front of the queue, such as `TIME_BOMBER,PRISON_GUARD_BOMB` on day 15 |

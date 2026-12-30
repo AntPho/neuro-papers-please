@@ -234,12 +234,13 @@ static class Menu
         if (go != null) return ("continue", go);
         if (Find(load, "cancel") != null) return ("", null); // some other question is open
 
-        // For testing: NEURO_TEST_DAY=9 loads the save of day 9 instead of the latest one, until she loses
+        // For testing: NEURO_TEST_DAY=9 loads the save of day 9 instead of the latest one, until she loses. 1 starts a new story.
         var testDay = back >= 0 ? null : Environment.GetEnvironmentVariable("NEURO_TEST_DAY");
         var saves = Enumerable.Range(0, load.loadButtons.length).Select(i => load.loadButtons.__get(i)?.TryCast<LoadButton>())
             .Where(b => b?.saveNode?.header != null).Select(b => b!).ToList();
         var fresh = saves.FirstOrDefault(b => b.saveNode.header.id == "NEW");  // the button for a new game
         if (fresh != null) saves.Remove(fresh);
+        if (fresh != null && testDay == "1") return ("new game", fresh.button);
         // The day that she lost, or some days before it. Every save hangs on the one of the day before.
         var again = back < 0 ? null : saves.FirstOrDefault(b => b.saveNode.header.id == saveId)?.saveNode;
         for (var i = 0; i < back && again?.parent?.header is { id: not "NEW" }; i++) again = again.parent;
