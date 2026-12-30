@@ -34,7 +34,8 @@ static class Settings
             "How many seconds the main menu waits before every click, so people can follow it. 0 = as fast as possible.").Value);
         SlowShift = file.Bind("Control", "SlowShift", true,
             "true = the clock of the working day slows down step by step while Neuro could do something but doesn't, so talking " +
-            "costs less of the day. It is normal again as soon as she acts. People and attacks don't slow down.").Value;
+            "costs less of the day. It is normal again as soon as she acts. After losing because of money, it is also 10 to 30% slower until she gets " +
+            "past that day. People and attacks don't slow down.").Value;
         // Without FreeActions she hears nothing but the questions, so then they always have everything in them.
         RepeatRules = file.Bind("Control", "RepeatRules", true,
             "With FreeActions: true = every traveller comes with the whole message again: the rules of today, the date, the wanted list, " +

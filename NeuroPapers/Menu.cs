@@ -21,6 +21,8 @@ static class Menu
 
     // These endings are no defeat, but the end of the story. (help-few-ezic is one, but the last day can't change it.)
     static readonly string[] Finished = { "escape", "flee", "help-ezic-hold-fire", "ignore-ezic", "help-few-ezic" };
+    // These come when there wasn't enough money.
+    static readonly string[] Broke = { "in-debt", "family-dead" };
     // These come at the start of a day, for something she did before it. Playing only that day again would end the same way.
     static readonly string[] Earlier = { "arrested-boss-buddy", "caught-with-ezic-money", "stuff-on-walls" };
 
@@ -30,6 +32,9 @@ static class Menu
     static string? saveId;  // the save that this day started from
     static int back = -1;  // she has lost: how many days to go back from there. -1 = she hasn't
     static (int Day, int Times) lost;  // the last day that ended the story, and how often in a row
+    static (int Day, int Times) broke;  // the same for endings about money, until she gets past that day
+    // How much slower the clock of the shift goes after that, so she can earn more: 0.1 = 10%
+    public static double ExtraTime => 0.1 * System.Math.Min(3, broke.Times);
     static string target = "";  // the button we want to click
     static double x, y;  // where it was the last time we looked
     static long steadySince, nextLook, retryAt;
@@ -188,6 +193,7 @@ static class Menu
             // Some days can't be won any more, for example without money. So go back one day further every time that the
             // story ends on the same day again.
             lost = (Today, lost.Day == Today ? lost.Times + 1 : 1);
+            if (Broke.Contains(end)) broke = (System.Math.Max(Today, broke.Day), broke.Times + 1);
             back = System.Math.Clamp(lost.Times - 1 + (Earlier.Contains(end) ? 1 : 0), 0, System.Math.Max(0, Today - 1));
         }
         Launch();
@@ -205,6 +211,7 @@ static class Menu
         back = -1;
         (Today, saveId) = (screen.day.id, screen.day.get_storyState()?.saveId);
         if (Today > lost.Day) lost = default;  // she got past it
+        if (Today > broke.Day) broke = default;
         Log($"day {Today}, save {saveId}");
         Night.Reset();
         page = -1;

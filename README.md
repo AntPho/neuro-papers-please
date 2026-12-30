@@ -71,7 +71,7 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 | `PokeSeconds` | 6 | About how many seconds the AI gets to react before it is poked. After something silent, such as a paper, the first poke already comes after about 2 seconds. While the AI does nothing, the next ones take twice as long. Every poke can cost an AI request, so use more seconds with a free model. |
 | `ForceSeconds` | 20 | Seconds without an action until it has to choose. Only counts while it can act. |
 | `MenuSeconds` | 2 | How many seconds the main menu waits before every click, so people can follow it. 0 = as fast as possible. |
-| `SlowShift` | true | The clock of the working day slows down step by step while the AI could do something but doesn't, so talking costs less of the day. It is normal again as soon as the AI acts. |
+| `SlowShift` | true | The clock of the working day slows down step by step while the AI could do something but doesn't, so talking costs less of the day. It is normal again as soon as the AI acts. After losing because of money, it is also 10 to 30% slower until the AI gets past that day. |
 | `RepeatRules` | true | Every traveller comes with the whole message again: the rules of today, the date, the wanted list and the papers. `false` = only with what is new, which costs fewer tokens. |
 | `Hints` | false | Gives advice on how to check people. Meant for smaller AIs that make many mistakes. |
 | `FastTest` | false | Runs the game about 3x too fast, for testing. |

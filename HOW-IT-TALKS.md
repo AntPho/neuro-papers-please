@@ -27,7 +27,7 @@ This describes version 0.2.10 with the default settings. The examples are copied
 | [`fingerprint`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
 | [Pokes](#when-the-ai-has-to-act) | While the AI does nothing, the next poke takes twice as long. Between two people the first one does too | **Updated** |
 | [Detaining](#one-traveller-step-by-step) | The AI also gets the guard's shout: `Guard: OUT!` | **New** |
-| [Clock of the shift](#the-clock-of-the-shift) | Slows down step by step while the AI does nothing | **New** |
+| [Clock of the shift](#the-clock-of-the-shift) | Slows down step by step while the AI does nothing, and a bit after losing because of money | **New** |
 
 ## Words used here
 
@@ -244,7 +244,8 @@ Once something new has been sent and the AI can act:
 | 15 to 20 seconds | 3 times slower |
 | More than 20 seconds | 4 times slower |
 
-- As soon as the AI acts, the clock is normal again. An action that is refused counts too. A new question, for example after new papers, also starts at 0.
+- After a game over because of money (in debt, or the family died), the clock is also 10% slower all the time, so the AI can earn more. Every further one adds 10%, up to 30%. It ends when the AI gets past the day it lost, or when the game is restarted.
+- As soon as the AI acts, this slowdown ends. An action that is refused counts too. A new question, for example after new papers, also starts at 0.
 - Only this clock slows down. People, voices and attacks keep their speed, and it is always normal during an attack or with a bomb.
 - It doesn't count while the mod is busy on screen.
 - The AI isn't told about it.

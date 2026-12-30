@@ -1118,11 +1118,12 @@ static class Auto
         StepInput(ref current);
     }
 
-    static int slowness = 1;  // the clock of the shift goes this many times slower than normal
+    static double pace = 1;   // how fast the clock of the shift goes. 0.5 = half as fast as normal
     static int clockFrame;    // the last frame of that clock that was slowed down
 
     // THE CLOCK OF THE SHIFT. Talking takes time, and the working day is short. So while she could do something but doesn't,
     // the clock on the desk slows down step by step. As soon as she acts, it is normal again.
+    // After she has lost because of money, it is a bit slower all the time, so she can earn more (see Menu.ExtraTime).
     // Only this clock: people, voices and the border have their own. Never during an attack or with a bomb.
     static void SlowDown()
     {
@@ -1134,19 +1135,20 @@ static class Auto
         // With ForceSeconds = 20: normal for 8 seconds, then 2 times slower, 3 times after 15 and 4 times after 20.
         // While the mouse is busy she has to wait for us, so that doesn't count.
         var idle = ticking || bomb != null || hand != null ? 0 : Neuro.Idle / Settings.ForceSeconds;
-        var now = idle < 0.4 ? 1 : idle < 0.75 ? 2 : idle < 1 ? 3 : 4;
+        var now = 1.0 / (idle < 0.4 ? 1 : idle < 0.75 ? 2 : idle < 1 ? 3 : 4);
+        if (!ticking && bomb == null) now *= 1 - Menu.ExtraTime;
         // After closing time it doesn't matter any more, and going back past it would ring the bell twice.
         // The shift only starts with the first person.
         if (!booth.isBefore6PM() || booth.waitingForFirstTraveler || frame <= 0) now = 1;
-        if (now != slowness)
+        if (now != pace)
         {
-            Plugin.Logger.LogInfo($"CLOCK {(now == 1 ? "normal" : now + " times slower")}, {clock.sysCurTime - clock.sysStartTime:0.0} s of the shift are over");
-            slowness = now;
+            Plugin.Logger.LogInfo($"CLOCK {(now == 1 ? "normal" : $"at {now * 100:0}% speed")}, {clock.sysCurTime - clock.sysStartTime:0.0} s of the shift are over");
+            pace = now;
         }
         if (now == 1 || clock.frameCount == clockFrame) return;  // not twice for the same frame, e.g. when the game is paused
         clockFrame = clock.frameCount;
         // Moving the start of the clock takes back a part of the last frame. The game pauses it in the same way.
-        clock.sysStartTime += frame * (1 - 1.0 / now);
+        clock.sysStartTime += frame * (1 - now);
     }
 
     // During an attack, Neuro decides whether to shoot. Everything else has to wait.
