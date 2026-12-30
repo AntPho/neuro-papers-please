@@ -48,11 +48,12 @@ static class OutsidePatches
         if (__1 == "bomber-alarm") Auto.Bomber = true;
     }
 
-    // __1 is the text in the bubble. The guards also shout OUT! at people who were denied, that isn't news.
+    // __1 is the text in the bubble. The guards usually shout OUT! at the person they take away.
     [HarmonyPostfix, HarmonyPatch("showPersonSpeech")]
     static void Speech(string __1)
     {
         Plugin.Logger.LogInfo($"OUTSIDE speech {__1}");
         if (Auto.Bomber) Auto.Outside($"Somebody outside shouts: {__1}");
+        else if (Auto.Detaining && __1 == "OUT!") Auto.Happened($"Guard: {__1}");
     }
 }

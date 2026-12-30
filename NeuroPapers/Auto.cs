@@ -59,6 +59,7 @@ static class Auto
     static bool pending;                           // Neuro is deciding
     static string askedAbout = "";                 // what she could do when asked
     static long leavingUntil;                      // detained: give the guards time to come
+    internal static bool Detaining => leavingUntil != 0;
     static bool returning;                         // she chose return_documents: handing the papers back one by one
     static bool stamped;                           // approved or denied, unless there is more to stamp
     static bool handedBack;                        // stamped, and the papers have been given back

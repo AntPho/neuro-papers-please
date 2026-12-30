@@ -26,6 +26,7 @@ This describes version 0.2.10 with the default settings. The examples are copied
 | [Fingerprints](#names-of-facts) | Once they are taken, the text says whether they look the same as on the other papers | **Updated** |
 | [`fingerprint`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
 | [Pokes](#when-the-ai-has-to-act) | While the AI does nothing, the next poke takes twice as long. Between two people the first one does too | **Updated** |
+| [Detaining](#one-traveller-step-by-step) | The AI also gets the guard's shout: `Guard: OUT!` | **New** |
 | [Clock of the shift](#the-clock-of-the-shift) | Slows down step by step while the AI does nothing | **New** |
 
 ## Words used here
@@ -128,8 +129,9 @@ Nobody comes before the AI calls them. Both messages are loud info.
    From day 18, a denial without a reason stamp adds this line: `There is no REASON FOR DENIAL stamp on it.` If the AI has already found a discrepancy, it is this one: `The REASON FOR DENIAL stamp is available now.`
 8. **The AI gives the papers back** with `return_documents`, and the person leaves.
 
-   After `detain`, the guards come instead. When they take the person out of the booth, the AI gets this as info:
+   After `detain`, the guards come instead. When they take the person out of the booth, the AI gets this as info. **New:** what the guard shouts, which is usual but not always the case:
    ```
+   Guard: OUT!
    Traveller was detained.
    ```
 9. **A mistake** is printed as a citation. The message comes when it is out of the printer, and says that it is about the person before. The next person is called without waiting for it, so they can be there already.
