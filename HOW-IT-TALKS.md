@@ -2,11 +2,11 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.10 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.2.11 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
-**New** and **Updated** mark what changed since version 0.2.9. There is a [short list](#what-changed-in-0210) too.
+**New** and **Updated** mark what changed since version 0.2.10. There is a [short list](#what-changed-in-0211) too.
 
-- [What changed in 0.2.10](#what-changed-in-0210)
+- [What changed in 0.2.11](#what-changed-in-0211)
 - [Words used here](#words-used-here)
 - [Calling people](#calling-people)
 - [One traveller, step by step](#one-traveller-step-by-step)
@@ -19,15 +19,12 @@ This describes version 0.2.10 with the default settings. The examples are copied
 - [Outside the normal work](#outside-the-normal-work)
 - [Giving feedback](#giving-feedback)
 
-## What changed in 0.2.10
+## What changed in 0.2.11
 
 | Part | Change | |
 |---|---|---|
-| [Fingerprints](#names-of-facts) | Once they are taken, the text says whether they look the same as on the other papers | **Updated** |
-| [`fingerprint`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
-| [Pokes](#when-the-ai-has-to-act) | While the AI does nothing, the next poke takes twice as long. Between two people the first one does too | **Updated** |
 | [Detaining](#one-traveller-step-by-step) | The AI also gets the guard's shout: `Guard: OUT!` | **New** |
-| [Clock of the shift](#the-clock-of-the-shift) | Slows down step by step while the AI does nothing, and a bit after losing because of money | **New** |
+| [Clock of the shift](#the-clock-of-the-shift) | Also a bit slower after losing because of money | **Updated** |
 
 ## Words used here
 
@@ -219,12 +216,12 @@ Once something new has been sent and the AI can act:
 | Time | What happens |
 |---|---|
 | About 2 seconds, or 5 to 7 seconds after loud info | First poke: `[Choose your next action: approve, deny, open_passport, inspect, ...]` |
-| 10 to 14 seconds after a poke without an action | Another poke, twice as long as `PokeSeconds` (6 by default). **Updated** |
+| 10 to 14 seconds after a poke without an action | Another poke, twice as long as `PokeSeconds` (6 by default) |
 | After 20 seconds without an action | Forced question (`ForceSeconds`) |
 | Still no answer | Two reminders as loud info, `You haven't answered yet. ...`, after about 1 minute and 40 seconds later. Then the mod stops asking. The question to call somebody is not repeated, see [Calling people](#calling-people). |
 
 - The AI can act at any time. It doesn't have to wait for a poke.
-- **Between two people,** and before the booth opens, the first poke comes after 10 to 14 seconds too, so there is time to talk. **Updated**
+- **Between two people,** and before the booth opens, the first poke comes after 10 to 14 seconds too, so there is time to talk.
 - Every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
 - `PokeSeconds` is saved in `NeuroPapers.cfg`. If you had version 0.2.5 or older, the old value (4) stays until you change it.
 - While the first conversation with a person is going on, there are no pokes. The whole message comes right after it.
@@ -235,7 +232,7 @@ Once something new has been sent and the AI can act:
 
 ### The clock of the shift
 
-**New.** The working day lasts only a few minutes, and talking takes time. So while the AI could do something but doesn't, the clock on the desk slows down:
+The working day lasts only a few minutes, and talking takes time. So while the AI could do something but doesn't, the clock on the desk slows down:
 
 | Time without an action | Clock |
 |---|---|
@@ -244,7 +241,7 @@ Once something new has been sent and the AI can act:
 | 15 to 20 seconds | 3 times slower |
 | More than 20 seconds | 4 times slower |
 
-- After a game over because of money (in debt, or the family died), the clock is also 10% slower all the time, so the AI can earn more. Every further one adds 10%, up to 30%. It ends when the AI gets past the day it lost, or when the game is restarted.
+- **New:** after a game over because of money (in debt, or the family died), the clock is also 10% slower all the time, so the AI can earn more. Every further one adds 10%, up to 30%. It ends when the AI gets past the day it lost, or when the game is restarted.
 - As soon as the AI acts, this slowdown ends. An action that is refused counts too. A new question, for example after new papers, also starts at 0.
 - Only this clock slows down. People, voices and attacks keep their speed, and it is always normal during an attack or with a bomb.
 - It doesn't count while the mod is busy on screen.
@@ -275,7 +272,7 @@ The Neuro SDK can only handle one `actions/force` at a time, so the mod never se
 | `compare_with` | Right after `inspect`, if more than one thing fits |
 | `stamp_reason` | From day 18, until the reason is stamped. It is refused if no discrepancy was found yet. |
 | `return_documents` | After stamping, or before it if the person asks for the papers |
-| `fingerprint`, `search` | The game shows that button. **Updated:** the description of `fingerprint` ends with `Use to verify identity to clarify discovered discrepancy.` The one of `search` ends with `Used to clarify discrepancy.` |
+| `fingerprint`, `search` | The game shows that button. The description of `fingerprint` ends with `Use to verify identity to clarify discovered discrepancy.` The one of `search` ends with `Used to clarify discrepancy.` |
 | `detain` | The game shows that button. From day 9, its description ends with `You will get bonus credits from guard for detaining.` The first visitor of that day is the guard who offers this. |
 | `confiscate_passport` | The booth has the drawer (from day 24) and the game allows it for this passport |
 | `return_item` | The person gave something that can be handed back |
@@ -322,7 +319,7 @@ Everything that can be inspected has a name in brackets, made of the paper and t
 
 Pictures are described in words. If there is only `(picture)`, the AI has to inspect it to find out more.
 
-**Updated:** fingerprints are compared with the other papers in words, as soon as the AI has seen both. Before, it was only `(picture)`. It is about what a player can see, like with photos and seals. The AI still has to inspect them to report a difference.
+Fingerprints are compared with the other papers in words, as soon as the AI has seen both. It is about what a player can see, like with photos and seals. The AI still has to inspect them to report a difference.
 ```
 - [Fingerprints/Fingerprints] (picture, the same as IdentityRecord/Fingerprints, different from AsylumGrant/Fingerprints)
 - [IdentityRecord/Fingerprints] (picture, the same as the fingerprints you took)
