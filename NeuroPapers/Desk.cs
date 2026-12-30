@@ -139,6 +139,7 @@ static class Desk
             else if (paper.def.stampable)
                 notes.Add(id == "Passport" ? "has room for your visa stamp" : id.StartsWith("SeizureSlip") ? "slip to stamp instead of the confiscated passport" : "blank visa slip to stamp, for denials only");
             if (notes.Count > 0) text.AppendLine($"## {id}\n- {string.Join("\n- ", notes)}");
+            var heading = notes.Count > 0 ? id : "";  // the last heading, so the same one isn't printed twice
             var (opened, closed) = (false, false);  // are there pages with text that she has seen, and that she hasn't?
             // Go through the pages...
             for (var p = 0; p < paper.def.pages.length; p++)
@@ -151,9 +152,9 @@ static class Desk
                 var about = id.StartsWith("Citation") ? " (your mistake with an EARLIER traveller, not this one)" : "";
                 // Words on her own things, such as a flyer, she has read when she got it
                 var print = Repeat(id, PageName(paper, p)) && (Auto.IsTheirs(paper) || lines.Any(l => l.Path != null));
-                if (print) text.AppendLine($"## {Title(paper, p)}{about}");
+                if (print && heading != Title(paper, p) + about) text.AppendLine($"## {heading = Title(paper, p) + about}");
                 if (opensWithCountry) AddLine(Country, CountryOf(paper));
-                foreach (var (name, value) in lines)
+                foreach (var (name, value) in Tidy(lines))
                 {
                     // The drawer is closed, so nothing in there can be selected
                     var path = paper.deskItem.get_isInFiler() ? null : name;
@@ -228,6 +229,8 @@ static class Desk
             // The name to use in inspect mode, or null if this can't be selected.
             var target = mark.getProxiedFactId();
             var path = target == null || !mark.inspectable ? null : $"{id}/{boothEnv.getRemappedFactId(target)}";
+            // The title of a plaque has a name of the game itself (%Game/PlaqueOneTitle), and says nothing about a traveller
+            if (path != null && path.Contains('%')) path = null;
             if (value == "(picture)" && (path == null || !boothEnv.autoCanInspectFactPath(path))) continue;
             if (!lines.Contains((path, value))) lines.Add((path, value));
         }
@@ -238,6 +241,21 @@ static class Desk
 
     // The text of a page without the names, to recognise a page she has seen before.
     static string PageText(List<(string? Path, string Value)> lines) => string.Join("|", lines.Select(l => l.Value));
+
+    // What to tell her of a page: without page numbers such as 1/2, and with words that are printed under each other in one line.
+    static List<(string? Path, string Value)> Tidy(List<(string? Path, string Value)> lines)
+    {
+        var result = new List<(string? Path, string Value)>();
+        foreach (var (path, value) in lines)
+        {
+            if (path == null && System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"^\d+ ?/ ?\d+$")) continue;
+            // On the map of the rulebook this name takes two lines
+            if (path == null && value.Trim() == "Federation" && result.Count > 0 && result[^1] is (null, var last) && last.Trim() == "United")
+                result[^1] = (null, "United Federation");
+            else result.Add((path, value));
+        }
+        return result;
+    }
 
     // The numbers and texts of all pages of this paper that have something to read.
     public static List<(int Page, string Text)> Pages(AutoEnv env, play.day.booth.Paper paper)
@@ -257,7 +275,7 @@ static class Desk
     {
         var boothEnv = env.get_booth().boothEnv();
         var country = paper.idWithIndex == "Passport" && !string.IsNullOrEmpty(paper.def.nation) ? $"- [{Country}] {CountryOf(paper)}\n" : "";
-        return $"You look at {Title(paper, page)}. It says:\n{country}" + string.Join("\n", Lines(boothEnv, paper, page)
+        return $"You look at {Title(paper, page)}. It says:\n{country}" + string.Join("\n", Tidy(Lines(boothEnv, paper, page))
             .Select(l => $"- {(l.Path == null ? "" : $"[{l.Path}] ")}{OneLine(Looks.Picture(boothEnv, l.Path, l.Value) ?? l.Value)}"));
     }
 

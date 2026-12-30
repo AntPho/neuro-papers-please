@@ -27,6 +27,7 @@ This describes version 0.2.12 with the default settings. The examples are copied
 | [Connection](#when-the-connection-is-lost) | The mod connects again by itself, and tells the AI everything about the current person again | **New** |
 | [`reread_document`](#when-each-action-is-available) | At most three times per person. The description says so | **Updated** |
 | [Transcript](#the-whole-message) | The person's own words. It gave the exact meaning before, such as `1 month` for "a few weeks" | **Updated** |
+| [Text of the papers](#the-whole-message) | No page numbers, no internal name for plaques, `United Federation` in one line, and one heading per paper | **Updated** |
 | [Clock of the shift](#the-clock-of-the-shift) | The slower clock after losing because of money is remembered when the game is closed | **Updated** |
 
 ## Words used here
@@ -184,7 +185,6 @@ This is step 3, complete. The title of each part is a good name to use in feedba
 - [Bulletin/Criminal0] (picture)
 - [Bulletin/Criminal1] (picture)
 - [Bulletin/Criminal2] (picture)
-- 3/4
 ## Rules (page region-im)
 - IMPOR
 - [Rules/DiploSealsImpor] (picture)
@@ -206,6 +206,7 @@ You are the border inspector. Check the traveller's papers, then pick your next 
 
 - Parts that don't apply are left out. The wanted list (`Bulletin (page criminals)`), for example, starts on day 14.
 - If the country isn't known yet, its rulebook page comes later.
+- **Updated:** Page numbers such as `3/4` are left out. A paper has one heading, also when the mod adds something about it, such as `has room for your visa stamp`. The boss's plaques are read once, and not repeated for every person.
 - **Updated:** `Transcript` has the person's own words, as the machine in the booth prints them. Some answers are vague, such as `I stay a few weeks.` The AI can inspect `Speech/Duration` to find out whether it fits the papers. If the person corrects an answer, the new one is added as `Traveler/Purpose` or `Traveler/Duration`.
 - From day 24, `Rules in effect today` starts with the rule about confiscating passports. The words are from the rulebook, where it has a page of its own. From day 28 it is about all Arstotzkan passports:
   ```
