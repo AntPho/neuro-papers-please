@@ -26,6 +26,7 @@ This describes version 0.2.12 with the default settings. The examples are copied
 |---|---|---|
 | [Connection](#when-the-connection-is-lost) | The mod connects again by itself, and tells the AI everything about the current person again | **New** |
 | [`reread_document`](#when-each-action-is-available) | At most three times per person. The description says so | **Updated** |
+| [Transcript](#the-whole-message) | The person's own words. It gave the exact meaning before, such as `1 month` for "a few weeks" | **Updated** |
 | [Clock of the shift](#the-clock-of-the-shift) | The slower clock after losing because of money is remembered when the game is closed | **Updated** |
 
 ## Words used here
@@ -194,8 +195,8 @@ This is step 3, complete. The title of each part is a good name to use in feedba
 - country on the cover: Impor
 - has room for your visa stamp
 ## Transcript (what was said in the booth)
-- [Speech/Purpose] visit
-- [Speech/Duration] 2 months
+- [Speech/Purpose] Visiting.
+- [Speech/Duration] It will be two months.
 ## On the counter, not opened yet
 - EntryPermit
 - IdSupplement
@@ -205,6 +206,7 @@ You are the border inspector. Check the traveller's papers, then pick your next 
 
 - Parts that don't apply are left out. The wanted list (`Bulletin (page criminals)`), for example, starts on day 14.
 - If the country isn't known yet, its rulebook page comes later.
+- **Updated:** `Transcript` has the person's own words, as the machine in the booth prints them. Some answers are vague, such as `I stay a few weeks.` The AI can inspect `Speech/Duration` to find out whether it fits the papers. If the person corrects an answer, the new one is added as `Traveler/Purpose` or `Traveler/Duration`.
 - From day 24, `Rules in effect today` starts with the rule about confiscating passports. The words are from the rulebook, where it has a page of its own. From day 28 it is about all Arstotzkan passports:
   ```
   - CONFISCATE ARSTOTZKAN PASSPORTS BELONGING TO ALTAN RESIDENTS. Use confiscate_passport for that, before you detain them or give the papers back.
@@ -314,7 +316,8 @@ Everything that can be inspected has a name in brackets, made of the paper and t
 | `Booth/Face` | How the person looks, with height |
 | `Booth/Weight` | The measured weight |
 | `Booth/Counter` | The counter. Compared with a rule, it reports a missing paper. |
-| `Speech/Purpose`, `Speech/Duration` | What the person said |
+| `Speech/Purpose`, `Speech/Duration` | What the person said, in their own words |
+| `Traveler/Purpose`, `Traveler/Duration` | Their new answer, if they corrected it |
 | `Rules/...` | A rule, or something on a rulebook page |
 | `Bulletin/Criminal0` to `Criminal2` | The wanted criminals |
 | `Passport/...`, `EntryPermit/...`, ... | A field on that paper |

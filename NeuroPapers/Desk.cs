@@ -3,7 +3,6 @@
 // The game gives everything on a paper a name, a "fact path", such as Passport/Name or Booth/Clock.
 // Neuro uses these names to say what she wants to compare.
 
-using System.Globalization;  // numbers with a point, also on a French computer
 using System.Text;  // StringBuilder: puts long texts together
 using test.auto;
 
@@ -69,7 +68,7 @@ static class Desk
             // Skip what the player can't see: hidden, or already handed over.
             if (item.get_isHidden() || item.get_isHiding() || item.get_isGiving() || item.get_wasGiven()) continue;
 
-            if (paper.def.id == "Transcript") AddTranscript();
+            if (paper.def.id == "Transcript") AddTranscript(paper);
             else AddPaper(paper);
         }
         transcript = spoken.ToString();
@@ -87,21 +86,29 @@ static class Desk
             text.AppendLine($"- [{path}] {meaning}");
         }
 
-        // Adds what was said, as the machine in the booth prints it.
-        void AddTranscript()
+        // Adds what was said, as the machine in the booth prints it. Only the sentences that can be compared with
+        // something: the others are in the conversation already. It has to be their own words. The game also knows
+        // what they mean ("a few weeks" is 1 month), but a player isn't told that.
+        void AddTranscript(play.day.booth.Paper paper)
         {
-            var paths = boothEnv.transcriptFactPaths;
-            if (paths == null || paths.length == 0) return;
-            spoken.AppendLine("## Transcript (what was said in the booth)");
-            for (var i = 0; i < paths.length; i++)
+            var sentences = new List<(string Path, string Text)>();
+            for (var p = 0; p < paper.def.pages.length; p++)
             {
-                var path = paths.__get(i)?.ToString();  // __get(i) is how the game's own lists are read
-                var value = boothEnv.getFactValueText(path, "");
-                // The game stores this as a number of months, e.g. 0.5. The player hears "14 days".
-                if ((path is "Speech/Duration" or "Traveler/Duration") && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var months))
-                    value = months < 1 ? $"{System.Math.Round(months * 28)} days" : months == 1 ? "1 month" : $"{value} months";
-                AddLine(path, value, spoken);
+                var marks = paper.def.pages.__get(p).TryCast<data.Page>()!.marks;  // __get(p) is how the game's own lists are read
+                for (var m = 0; m < marks.length; m++)
+                {
+                    // Every line is a fact with a number (Speech3). The game knows which ones are an answer, e.g. Speech/Purpose.
+                    if (marks.__get(m)?.TryCast<data.Mark>()?.getFactId() is not { } line || !line.StartsWith("Speech")) continue;
+                    var path = boothEnv.getTranscriptFactPath(line);
+                    var words = boothEnv.getLocalizedText(paper.idWithIndex, line);
+                    if (string.IsNullOrEmpty(path) || string.IsNullOrWhiteSpace(words)) continue;
+                    if (words.StartsWith("@")) continue;  // the inspector's own words, e.g. "This entry permit purpose does not match."
+                    sentences.Add((path, words));
+                }
             }
+            if (sentences.Count == 0) return;
+            spoken.AppendLine("## Transcript (what was said in the booth)");
+            foreach (var (path, words) in sentences) AddLine(path, words, spoken);
         }
 
         // Whether to print this page in every question. She got every page once, when it was opened, so the
