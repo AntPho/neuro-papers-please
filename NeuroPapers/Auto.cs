@@ -286,6 +286,7 @@ static class Auto
     static bool wasFast;  // Neuro has played with FastTest since the game started
     static readonly System.Diagnostics.Stopwatch sinceUpdate = System.Diagnostics.Stopwatch.StartNew();
     static bool newDay;  // a day has started that we haven't prepared for yet
+    static int session;  // the connection that she plays with, see Neuro.Session
     static long retryAt;  // something went wrong: when to go on. 0 = nothing did
 
     // Looks at the switch key, and gives control to Neuro or to the player when that has to change.
@@ -295,9 +296,10 @@ static class Auto
         {
             wanted = !wanted;
             if (wanted && !Neuro.Connected)
-                Plugin.Logger.LogWarning("CONTROL no Neuro server. Start it, then restart the game");
+                Plugin.Logger.LogWarning("CONTROL no Neuro server yet. Neuro plays as soon as it is there");
         }
-        var play = wanted && Neuro.Connected;
+        // After a new connection she starts again, also when it was lost for such a short time that we haven't seen that.
+        var play = wanted && Neuro.Connected && (!playing || session == Neuro.Session);
         if (play == playing) return;
         playing = play;
         Plugin.Logger.LogInfo($"CONTROL {(play ? "Neuro" : "the player")} plays now ({Settings.SwitchKey} to switch)");
@@ -313,7 +315,16 @@ static class Auto
         input = menuInput = null;
         Night.Reset();  // in the evening: ask again
         if (!play) wasFast |= FastTest;
-        else if (!Menu.InDay(game)) Menu.Launch();
+        // The server may have been restarted, so tell her everything about today and this traveller again
+        if (play && session != Neuro.Session)
+        {
+            session = Neuro.Session;
+            told.Clear();
+            toldToday.Clear();
+            introduced = recap = basicsTold = false;
+        }
+        if (!play) return;
+        if (!Menu.InDay(game)) Menu.Launch();
         // In the middle of a day. CallNext() calls the next traveller, or asks about the one who is here.
         else if (!newDay)
         {

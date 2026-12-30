@@ -84,7 +84,7 @@ Look in `BepInEx\LogOutput.log` first. Lines from the mod contain `Neuro Papers`
 
 | Problem | What to do |
 |---|---|
-| The mod does nothing, or `no server` | There is no Neuro server, so you have control. Start the server first, then restart the game. If it was running, press F8. |
+| The mod does nothing, or `no server` | There is no Neuro server, so you have control. Start the server, and the AI takes over within a few seconds. You don't have to restart the game. If the server is running, press F8. |
 | `no answer after 20 s` | The server is paused, or its AI has reached a limit. Free OpenRouter models have a daily limit, and five days in the game take about 80 requests. The mod asks two more times and then stops. |
 | The AI only waits or talks | In Gary, turn off the options that let the AI do nothing or talk instead of acting. |
 | The AI keeps losing the same day | Press F8 and play that day yourself, or load an earlier day in the menu. Then press F8 again. |

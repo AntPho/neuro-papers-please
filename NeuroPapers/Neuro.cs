@@ -24,10 +24,10 @@ record Command(string Name, string? First = null, string? Second = null, string[
 // (static: there is only one connection, so other files write Neuro.Ask(...))
 static class Neuro
 {
-    static readonly ClientWebSocket Socket = new();
+    static volatile ClientWebSocket? socket;  // the connection. Every try to connect needs a new one
     // A lock lets only one task through at a time, so two messages can't get mixed up.
     static readonly SemaphoreSlim SendLock = new(1, 1);
-    static Task connected = Task.CompletedTask;  // finished once we are connected
+    static volatile bool online;  // we have said hello, and the connection isn't lost
     static volatile bool waiting;  // she still has to answer. volatile = used by several threads
     static int asks;  // how many questions we have asked
     static volatile bool canLeave;  // she doesn't have to answer this question
@@ -97,27 +97,60 @@ static class Neuro
     static volatile Dictionary<string, Dictionary<string, string[]>> choices = new();
 
     // Called once by Plugin.cs when the game starts.
-    public static void Start() => connected = Connect();
+    public static void Start() => _ = StayConnected();  // "_ =" means: don't wait for it
 
     // Whether there is a Neuro server on the other side right now.
-    public static bool Connected => connected.IsCompletedSuccessfully && Socket.State == WebSocketState.Open;
+    public static bool Connected => online && IsOpen;
+    static bool IsOpen => socket?.State == WebSocketState.Open;
+
+    // Goes up with every new connection. The other side may have been restarted then, and know nothing any more.
+    public static volatile int Session;
 
     // Whether she still has to answer.
     public static bool Waiting => waiting;
 
-    // Connects and says hello.
-    static async Task Connect()
+    // Connects, says hello and listens. When there is no server, or when it goes away, this tries again every few seconds.
+    // Auto.Switch() sees that the connection is there or gone, and gives control to Neuro or to the player.
+    static async Task StayConnected()
     {
         // Port 8000 on this computer, unless the environment variable names another address.
         var url = Environment.GetEnvironmentVariable("NEURO_SDK_WS_URL") ?? "ws://localhost:8000";
-        try { await Socket.ConnectAsync(new Uri(url), CancellationToken.None); }
-        catch (Exception)
+        var warned = false;  // say it once, and not at every try
+        while (true)
         {
-            Plugin.Logger.LogWarning($"Neuro: no server at {url}, so you play yourself. Start the server, then restart the game.");
-            throw;  // "connected" has failed now
+            try
+            {
+                using var next = new ClientWebSocket();
+                await next.ConnectAsync(new Uri(url), CancellationToken.None);
+                await Forget();
+                socket = next;
+                await Send("startup", new { });
+                Session++;
+                online = true;
+                warned = false;
+                Plugin.Logger.LogInfo($"Neuro: connected to {url}");
+                while (IsOpen) await Listen(next);
+            }
+            catch (Exception) when (!online) { }  // no server there
+            catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
+            if (!warned)
+                Plugin.Logger.LogWarning((online ? "Neuro: the connection is lost" : $"Neuro: no server at {url}") +
+                    ", so you play yourself. Neuro plays as soon as the server is there.");
+            warned = true;
+            online = false;
+            await Task.Delay(3000);
         }
-        await Send("startup", new { });
-        _ = Listen();  // start listening, but don't wait for it ("_ =" means: ignore the result)
+    }
+
+    // A new connection starts with nothing: no actions, and no question that is still open.
+    static async Task Forget()
+    {
+        (waiting, hurry, forcedAt, lastLoud) = (false, false, 0, 0);
+        allowed = System.Array.Empty<string>();
+        lock (ForceLock) openForce = null;
+        await RegisterLock.WaitAsync();
+        try { registered.Clear(); }
+        finally { RegisterLock.Release(); }
     }
 
     // Asks Neuro to pick one of the actions. They stay registered until she has chosen.
@@ -135,7 +168,7 @@ static class Neuro
     {
         try
         {
-            await connected;  // in case we aren't connected yet
+            if (!Connected) return;  // Auto.Switch() asks again when the server is back
             // Remember what is allowed, to check her answer in Listen().
             bills = toPay ?? new();
             money = credits;
@@ -459,7 +492,8 @@ static class Neuro
     static async Task Send(string command, object data)
     {
         await SendLock.WaitAsync();
-        try { await SendNow(command, data); }
+        try { if (IsOpen) await SendNow(command, data); }
+        catch (Exception) when (!IsOpen) { }  // the connection was lost just now, StayConnected() sees that too
         finally { SendLock.Release(); }
     }
 
@@ -467,23 +501,23 @@ static class Neuro
     static Task SendNow(string command, object data)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { command, game = "Papers, Please", data });
-        return Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+        return socket!.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
     }
 
     // Waits for messages from Neuro for as long as the connection is open.
-    static async Task Listen()
+    static async Task Listen(ClientWebSocket from)
     {
         var buffer = new byte[4096];  // room for 4096 bytes at a time
         try
         {
-            while (Socket.State == WebSocketState.Open)
+            while (from.State == WebSocketState.Open)
             {
                 // A long message comes in parts: put them together until it is complete.
                 using var message = new MemoryStream();
                 WebSocketReceiveResult part;
                 do
                 {
-                    part = await Socket.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
+                    part = await from.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
                     message.Write(buffer, 0, part.Count);
                 } while (!part.EndOfMessage);
                 if (part.MessageType == WebSocketMessageType.Close) break;
@@ -587,11 +621,8 @@ static class Neuro
                 }
             }
         }
-        catch (Exception e)
-        {
-            Plugin.Logger.LogError($"Neuro: {e.Message}");
-            if (Connected) _ = Listen();  // only this message made no sense, so go on with the next one
-        }
+        // Only this message made no sense, so StayConnected() goes on with the next one. Otherwise the connection is lost.
+        catch (Exception e) { if (from.State == WebSocketState.Open) Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
 
     // She can't approve while she says herself that something is wrong. We don't tell her whether she is right.
