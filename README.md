@@ -68,7 +68,7 @@ The first start makes `BepInEx\config\NeuroPapers.cfg` in the game folder. Resta
 | `SwitchKey` | F8 | The key that switches between you and the AI. |
 | `FreeActions` | true | The AI hears what is new and acts when it wants. If it does nothing it is poked now and then, and in the end it has to choose. With false, it has to choose right away every time. |
 | `OpenDocuments` | true | The AI opens every document itself. With false the mod opens them, which costs fewer AI requests. |
-| `PokeSeconds` | 6 | About how many seconds between two pokes. The first one after something new comes after about 2 seconds. Every poke can cost an AI request, so use more seconds with a free model. |
+| `PokeSeconds` | 6 | About how many seconds the AI gets to react before it is poked. After something silent, such as a paper, the first poke already comes after about 2 seconds. While the AI does nothing, the next ones take twice as long. Every poke can cost an AI request, so use more seconds with a free model. |
 | `ForceSeconds` | 20 | Seconds without an action until it has to choose. Only counts while it can act. |
 | `RepeatRules` | true | Every traveller comes with the whole message again: the rules of today, the date, the wanted list and the papers. `false` = only with what is new, which costs fewer tokens. |
 | `Hints` | false | Gives advice on how to check people. Meant for smaller AIs that make many mistakes. |

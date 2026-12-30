@@ -625,7 +625,7 @@ static class Auto
                 if (now < bookUntil)
                 {
                     if (now < nextPoke) return;
-                    nextPoke = now + Settings.PokeSeconds * 1000;
+                    nextPoke = now + Settings.NextPoke * 1000;
                     if (nextPoke <= bookUntil && Neuro.CanPoke) Neuro.Poke();
                     return;
                 }

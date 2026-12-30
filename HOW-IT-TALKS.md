@@ -25,6 +25,7 @@ This describes version 0.2.10 with the default settings. The examples are copied
 |---|---|---|
 | [Fingerprints](#names-of-facts) | Once they are taken, the text says whether they look the same as on the other papers | **Updated** |
 | [`fingerprint`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
+| [Pokes](#when-the-ai-has-to-act) | While the AI does nothing, the next poke takes twice as long. Between two people the first one does too | **Updated** |
 
 ## Words used here
 
@@ -215,11 +216,12 @@ Once something new has been sent and the AI can act:
 | Time | What happens |
 |---|---|
 | About 2 seconds, or 5 to 7 seconds after loud info | First poke: `[Choose your next action: approve, deny, open_passport, inspect, ...]` |
-| Every 5 to 7 seconds after that | Another poke (`PokeSeconds`, 6 by default) |
+| 10 to 14 seconds after a poke without an action | Another poke, twice as long as `PokeSeconds` (6 by default). **Updated** |
 | After 20 seconds without an action | Forced question (`ForceSeconds`) |
 | Still no answer | Two reminders as loud info, `You haven't answered yet. ...`, after about 1 minute and 40 seconds later. Then the mod stops asking. The question to call somebody is not repeated, see [Calling people](#calling-people). |
 
 - The AI can act at any time. It doesn't have to wait for a poke.
+- **Between two people,** and before the booth opens, the first poke comes after 10 to 14 seconds too, so there is time to talk. **Updated**
 - Every message that isn't silent restarts the time until the next poke, so the AI gets the time to react to it. Once the AI has acted, that wait is over.
 - `PokeSeconds` is saved in `NeuroPapers.cfg`. If you had version 0.2.5 or older, the old value (4) stays until you change it.
 - While the first conversation with a person is going on, there are no pokes. The whole message comes right after it.

@@ -169,8 +169,10 @@ static class Neuro
         if (!hurry && Settings.FreeActions)
         {
             var force = Environment.TickCount64 + Settings.ForceSeconds * 1000;
-            // The first poke comes soon after something new. Only the reminders after that take PokeSeconds.
+            // The first poke comes soon after something new. The reminders after that take longer.
             var (since, seconds) = (Environment.TickCount64, Settings.FirstPoke);
+            // Nobody waits at the booth between two people, so that is a good moment to talk: she gets more time there.
+            var calm = allowed.Contains(CallNext) || allowed.Contains(StartDay) ? 2 : 1;
             while (true)
             {
                 // Not every time after exactly as long: 5 to 7 seconds if the setting is 6.
@@ -178,7 +180,7 @@ static class Neuro
                 var next = since + (long)(seconds * 1000 * random);
                 // Something that wasn't silent is as good as a poke, so she gets the time to react to that first
                 var heard = lastLoud;
-                if (heard != 0) next = System.Math.Max(next, heard + (long)(Settings.PokeSeconds * 1000 * random));
+                if (heard != 0) next = System.Math.Max(next, heard + (long)(calm * Settings.PokeSeconds * 1000 * random));
                 await Task.Delay((int)System.Math.Max(0, System.Math.Min(force, next) - Environment.TickCount64));
                 if (!Open()) return;
                 if (force < next + 1500) break;  // no poke just before the question itself
@@ -189,7 +191,8 @@ static class Neuro
                     continue;
                 }
                 Poke();
-                (since, seconds) = (Environment.TickCount64, Settings.PokeSeconds);
+                // She didn't do anything after the last one, so she may be talking. Then the next one takes twice as long.
+                (since, seconds) = (Environment.TickCount64, Settings.NextPoke);
             }
             var rest = force - Environment.TickCount64;
             if (rest > 0) await Task.Delay((int)rest);
