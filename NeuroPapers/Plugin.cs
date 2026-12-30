@@ -5,7 +5,7 @@ using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 
 // Tells BepInEx who we are: a unique id, a name and a version.
-[BepInPlugin("you.papers.neuro", "Neuro Papers", "0.2.11")]
+[BepInPlugin("you.papers.neuro", "Neuro Papers", "0.2.12")]
 public class Plugin : BasePlugin
 {
     // Writes to BepInEx/LogOutput.log. All files use this one.

@@ -2,11 +2,11 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.11 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.2.12 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
-**New** and **Updated** mark what changed since version 0.2.10. There is a [short list](#what-changed-in-0211) too.
+**New** and **Updated** mark what changed since version 0.2.11. There is a [short list](#what-changed-in-0212) too.
 
-- [What changed in 0.2.11](#what-changed-in-0211)
+- [What changed in 0.2.12](#what-changed-in-0212)
 - [Words used here](#words-used-here)
 - [Calling people](#calling-people)
 - [One traveller, step by step](#one-traveller-step-by-step)
@@ -17,14 +17,16 @@ This describes version 0.2.11 with the default settings. The examples are copied
 - [When a choice is refused](#when-a-choice-is-refused)
 - [Names of facts](#names-of-facts)
 - [Outside the normal work](#outside-the-normal-work)
+- [When the connection is lost](#when-the-connection-is-lost)
 - [Giving feedback](#giving-feedback)
 
-## What changed in 0.2.11
+## What changed in 0.2.12
 
 | Part | Change | |
 |---|---|---|
-| [Detaining](#one-traveller-step-by-step) | The AI also gets the guard's shout: `Guard: OUT!` | **New** |
-| [Clock of the shift](#the-clock-of-the-shift) | Also a bit slower after losing because of money | **Updated** |
+| [Connection](#when-the-connection-is-lost) | The mod connects again by itself, and tells the AI everything about the current person again | **New** |
+| [`reread_document`](#when-each-action-is-available) | At most three times per person. The description says so | **Updated** |
+| [Clock of the shift](#the-clock-of-the-shift) | The slower clock after losing because of money is remembered when the game is closed | **Updated** |
 
 ## Words used here
 
@@ -126,7 +128,7 @@ Nobody comes before the AI calls them. Both messages are loud info.
    From day 18, a denial without a reason stamp adds this line: `There is no REASON FOR DENIAL stamp on it.` If the AI has already found a discrepancy, it is this one: `The REASON FOR DENIAL stamp is available now.`
 8. **The AI gives the papers back** with `return_documents`, and the person leaves.
 
-   After `detain`, the guards come instead. When they take the person out of the booth, the AI gets this as info. **New:** what the guard shouts, which is usual but not always the case:
+   After `detain`, the guards come instead. When they take the person out of the booth, the AI gets this as info. The guard usually shouts first, but not always:
    ```
    Guard: OUT!
    Traveller was detained.
@@ -241,7 +243,7 @@ The working day lasts only a few minutes, and talking takes time. So while the A
 | 15 to 20 seconds | 3 times slower |
 | More than 20 seconds | 4 times slower |
 
-- **New:** after a game over because of money (in debt, or the family died), the clock is also 10% slower all the time, so the AI can earn more. Every further one adds 10%, up to 30%. It ends when the AI gets past the day it lost, or when the game is restarted.
+- After a game over because of money (in debt, or the family died), the clock is also 10% slower all the time, so the AI can earn more. Every further one adds 10%, up to 30%. It ends when the AI gets past the day it lost, or in a new game. **Updated:** it is remembered when the game is closed.
 - As soon as the AI acts, this slowdown ends. An action that is refused counts too. A new question, for example after new papers, also starts at 0.
 - Only this clock slows down. People, voices and attacks keep their speed, and it is always normal during an attack or with a bomb.
 - It doesn't count while the mod is busy on screen.
@@ -264,7 +266,7 @@ The Neuro SDK can only handle one `actions/force` at a time, so the mod never se
 | `start_day` | In the morning, after the bulletin and the rulebook |
 | `call_next_traveller` | The booth is empty, and the day isn't over |
 | `open_...` | That paper is on the counter and not opened yet |
-| `reread_document` | A paper of this person lies open on the desk, also after stamping. It can be used as often as the AI wants. The mod lifts the paper for a moment, and the AI gets the text of the pages that it has seen. Not with `FreeActions = false`, because every question has the text in it then. |
+| `reread_document` | A paper of this person lies open on the desk, also after stamping. **Updated:** at most three times per person, so the AI can't keep doing this all day. The mod lifts the paper for a moment, and the AI gets the text of the pages that it has seen. Not with `FreeActions = false`, because every question has the text in it then. |
 | `check_rulebook` | Before the first person of the day, and at most twice per person |
 | `approve` | There is a passport to stamp, or the slip that replaces a confiscated one, or a visa slip, if there is no passport. That slip is described as `for denials only`, like it is printed on it. |
 | `deny` | The same, and after an approval |
@@ -341,6 +343,14 @@ Fingerprints are compared with the other papers in words, as soon as the AI has 
   ```
   It remembers them. When it reads such a name on somebody's papers, it gets this: `You remember this name: Mikhail Saratov was in the EZIC code.`
 - **After losing:** `You lost day 15, but you get another try. You go back to the start of day 15.`
+
+## When the connection is lost
+
+**New.** The mod used to connect only once, when the game started. Now it tries again every 3 seconds, also when the server is started after the game.
+
+- While there is no server, the player has control. The game isn't paused.
+- When the server is back, the mod says hello with `startup` and registers the actions again. A server that was restarted remembers nothing, so the AI gets [the whole message](#the-whole-message) about the person at the booth again, with the rules and every paper it had opened.
+- A question that was open is asked again. An answer that was on its way is lost.
 
 ## Giving feedback
 

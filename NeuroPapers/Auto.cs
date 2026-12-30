@@ -163,7 +163,7 @@ static class Auto
         refused.Clear();
         said.Clear();
         again = "";
-        bookReads = 0;
+        bookReads = rereads = 0;
         Neuro.SetBook(true);
         told.Clear();
         introduced = recap = toldCounter = false;
@@ -451,6 +451,7 @@ static class Auto
                     {
                         mover = new Looker(env!, input!, command.First!);
                         again = Reread(command.First!);
+                        rereads++;
                         AskAgain(0.3);
                     }
                     else if (command.Name is Neuro.StartDay or Neuro.CallNext) (calling, mayCall, askedToCall) = (true, true, false);
@@ -903,7 +904,10 @@ static class Auto
         .ToDictionary(p => OpenName(p.idWithIndex), p => p.idWithIndex);
 
     // What she can look at again: papers of this person that lie open on the desk. Only the pages that she has seen.
-    static string[] Rereadable() => !Settings.FreeActions || env!.get_hasCarousel() ? System.Array.Empty<string>() : Papers()
+    // Not all the time: everything is in her messages already.
+    const int MaxRereads = 3;
+    static int rereads;  // how often she has done that with this traveller
+    static string[] Rereadable() => !Settings.FreeActions || rereads >= MaxRereads || env!.get_hasCarousel() ? System.Array.Empty<string>() : Papers()
         .Where(p => IsTheirs(p) && p.deskItem.get_isOnDesk() && !IsOnWall(p) && Reread(p.idWithIndex) != "").Select(p => p.idWithIndex).ToArray();
 
     static string Reread(string id) => env!.get_booth().autoFindPaper(id) is not { } paper ? "" :
