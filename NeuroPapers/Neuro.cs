@@ -147,6 +147,7 @@ static class Neuro
             var ask = ++asks;  // the number of this question
             refused = 0;
             forced = (state, query);
+            idleSince = Environment.TickCount64;
             waiting = true;  // before Register, because she can act as soon as she knows the actions
             await Register();
             if (news is { Length: > 0 } && Settings.FreeActions)
@@ -296,6 +297,10 @@ static class Neuro
     // Whether she still hasn't answered this many seconds after that.
     public static bool Ignores(int seconds) => waiting && forcedAt != 0 && Environment.TickCount64 - forcedAt > seconds * 1000;
 
+    static long idleSince;  // when she got the question, or tried something after that
+    // For how many seconds she could have done something, but didn't.
+    public static double Idle => waiting ? (Environment.TickCount64 - idleSince) / 1000.0 : 0;
+
     static long lastLoud;  // when she got the last message that wasn't silent. 0 = she has done something since then
     // Whether she had time to react to that.
     public static bool CanPoke => lastLoud == 0 || Environment.TickCount64 - lastLoud > (Settings.PokeSeconds - 1) * 1000;
@@ -323,6 +328,7 @@ static class Neuro
     {
         if (!waiting) return;
         forcedAt = 0;
+        idleSince = Environment.TickCount64;
         try { await Wait(++asks); }
         catch (Exception e) { Plugin.Logger.LogError($"Neuro: {e.Message}"); }
     }
@@ -492,6 +498,7 @@ static class Neuro
                     await Register();
                 }
                 if (kind != "action") continue;  // from here on it is about her choices
+                idleSince = Environment.TickCount64;
 
                 var data = root.GetProperty("data");
                 var id = data.GetProperty("id").GetString();  // must be sent back with the result

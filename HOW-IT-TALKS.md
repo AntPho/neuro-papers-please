@@ -26,6 +26,7 @@ This describes version 0.2.10 with the default settings. The examples are copied
 | [Fingerprints](#names-of-facts) | Once they are taken, the text says whether they look the same as on the other papers | **Updated** |
 | [`fingerprint`](#when-each-action-is-available) | Its description says what it is used for | **Updated** |
 | [Pokes](#when-the-ai-has-to-act) | While the AI does nothing, the next poke takes twice as long. Between two people the first one does too | **Updated** |
+| [Clock of the shift](#the-clock-of-the-shift) | Slows down step by step while the AI does nothing | **New** |
 
 ## Words used here
 
@@ -229,6 +230,23 @@ Once something new has been sent and the AI can act:
 - `check_rulebook` is no answer to a question, so the waiting starts again after it.
 - `compare_with`, attacks, the bomb and the evening are forced questions right away.
 - With `FreeActions = false`, there are no pokes. Every question is forced right away.
+
+### The clock of the shift
+
+**New.** The working day lasts only a few minutes, and talking takes time. So while the AI could do something but doesn't, the clock on the desk slows down:
+
+| Time without an action | Clock |
+|---|---|
+| 0 to 8 seconds | Normal |
+| 8 to 15 seconds | 2 times slower |
+| 15 to 20 seconds | 3 times slower |
+| More than 20 seconds | 4 times slower |
+
+- As soon as the AI acts, the clock is normal again. An action that is refused counts too. A new question, for example after new papers, also starts at 0.
+- Only this clock slows down. People, voices and attacks keep their speed, and it is always normal during an attack or with a bomb.
+- It doesn't count while the mod is busy on screen.
+- The AI isn't told about it.
+- The times follow `ForceSeconds`. `SlowShift = false` turns it off.
 
 ### One forced question at a time
 
