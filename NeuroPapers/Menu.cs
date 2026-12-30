@@ -33,6 +33,7 @@ static class Menu
     static string target = "";  // the button we want to click
     static double x, y;  // where it was the last time we looked
     static long steadySince, nextLook, retryAt;
+    static long titleSince;  // when the title animation started, 0 = it isn't running
     static int tries;  // how often we have clicked it
     static IntPtr day;  // the day we are in, by its address in memory
 
@@ -55,6 +56,9 @@ static class Menu
         // Any click skips the title animation
         if (launching && screen.TryCast<TitleScreen>() is { rising: true, skipped: false })
         {
+            if (titleSince == 0) titleSince = now;
+            if (now - titleSince < MenuWait) return null;
+            titleSince = 0;
             Log("skip the title animation");
             nextLook = now + 300;
             return Click(view);
@@ -74,8 +78,9 @@ static class Menu
             (target, x, y, steadySince) = (name, cx, cy, now);
             return null;
         }
-        // Not steady for long enough, or clicked just now.
-        if (now - steadySince < (name is "walk-to-work" or "main-menu" ? Auto.Ms(ReadNews) : Steady) || now < retryAt) return null;
+        // Not steady for long enough, or clicked just now. A button that still has to be scrolled to needs no extra time.
+        var wait = name is "walk-to-work" or "main-menu" ? Auto.Ms(ReadNews) : view.containsXY(cx, cy) ? System.Math.Max(Steady, MenuWait) : Steady;
+        if (now - steadySince < wait || now < retryAt) return null;
 
         // Clicked 8 times and nothing happens: stop, and say so once.
         if (++tries > 8)
@@ -100,6 +105,8 @@ static class Menu
             mx + System.Math.Clamp(mx - cx, -view.w * 0.4, view.w * 0.4),  // Clamp: not further than 40% of the screen
             my + System.Math.Clamp(my - cy, -view.h * 0.4, view.h * 0.4)), null!);
     }
+
+    static long MenuWait => Auto.Ms(Settings.MenuSeconds * 1000);
 
     static int page = -1;  // the page of the ending we are on
     static string ending = "";  // the text of all pages so far
@@ -167,6 +174,7 @@ static class Menu
     public static void Launch()
     {
         launching = true;
+        titleSince = 0;
         target = "";  // look at the buttons again
     }
 

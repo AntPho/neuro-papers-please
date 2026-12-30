@@ -30,6 +30,8 @@ static class Settings
             "long. Every poke can cost an AI request.").Value);
         ForceSeconds = System.Math.Max(3, file.Bind("Control", "ForceSeconds", 20,
             "With FreeActions: seconds without an action until she has to choose.").Value);
+        MenuSeconds = System.Math.Max(0, file.Bind("Control", "MenuSeconds", 2,
+            "How many seconds the main menu waits before every click, so people can follow it. 0 = as fast as possible.").Value);
         SlowShift = file.Bind("Control", "SlowShift", true,
             "true = the clock of the working day slows down step by step while Neuro could do something but doesn't, so talking " +
             "costs less of the day. It is normal again as soon as she acts. People and attacks don't slow down.").Value;
@@ -52,6 +54,7 @@ static class Settings
     public static int FirstPoke => System.Math.Min(2, PokeSeconds);
     public static int NextPoke => 2 * PokeSeconds;  // after a poke that she didn't react to
     public static int ForceSeconds { get; private set; }
+    public static int MenuSeconds { get; private set; }
     public static bool SlowShift { get; private set; }
     public static bool RepeatRules { get; private set; }
     public static bool Hints { get; private set; }
