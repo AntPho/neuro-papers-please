@@ -930,6 +930,8 @@ static class Auto
         var closed = Closed();
         // The passport always lies at the bottom left. The photo is on its lower half, and nothing else is put there.
         if (id.StartsWith("Passport")) return new PaperReader(env!, input!, id, 600, aside: true) { Place = 0, Height = 1 };
+        // The fingerprints that were just taken: at the top right, next to the identity record, so both can be seen
+        if (id.StartsWith("Fingerprints") && !env!.get_hasCarousel()) return new PaperReader(env!, input!, id, aside: true) { Place = 1, Height = 0 };
         // Notes and other small things: at the top, above the photo
         if (!closed.ContainsValue(id)) return new PaperReader(env!, input!, id, aside: true) { Place = 0.2, Height = 0 };
         // The other documents next to the passport, always in the same order. The narrow one goes last.
