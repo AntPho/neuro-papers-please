@@ -168,12 +168,21 @@ static class Auto
         told.Clear();
         introduced = recap = toldCounter = false;
         saidBefore = -1;
-        Happened($"{(People.IsKnown ? People.Name : "A new person")} walks up to your booth.");
+        arrived = $"{(People.IsKnown ? People.Name : "A new person")} walks up to your booth.";
         // From here on: first wait for the papers (asking), then ask Neuro.
         if (askedToCall) Neuro.Cancel();  // an official came by himself
         calling = sawWorking = pending = askedToCall = false;
         asking = true;
         leavingUntil = 0;
+    }
+
+    // On some days an official is there already, and the game creates him just before we see that a new day has started.
+    // So this waits for the main loop: first she hears about the day, and then who is there.
+    static string arrived = "";
+    static void Arrive()
+    {
+        if (arrived != "") Happened(arrived);
+        arrived = "";
     }
 
     // The game makes a new one now and then, and empties the old one
@@ -221,6 +230,7 @@ static class Auto
         // <br> and \n are line breaks. Put everything on one line.
         text = text.Replace("<br>", " ").Replace("\n", " ").Trim();
         if (text == "") return;
+        Arrive();
         said.Add($"{(left ? "You" : People.Name)}: {text}");
         Happened(said[^1]);  // [^1] = the last one
         if (left) return;
@@ -359,6 +369,7 @@ static class Auto
         catch (Exception e) { Plugin.Logger.LogError($"Switch: {e}"); }
         if (!playing)  // the real mouse does everything
         {
+            arrived = "";
             // Normal speed again, but not with 0 (= the real clock): the game's own time is far ahead of that after
             // FastTest, so it would jump back, and everybody would stand still until it has caught up.
             if (wasFast) app.Clock.fixedFrameDelta = elapsed;
@@ -385,6 +396,7 @@ static class Auto
                 if (hand != null || inspector != null || reader != null || mover != null || bomb != null || shooter != null || asking || calling || pending || alarm || blownUp != null)
                 {
                     Plugin.Logger.LogInfo($"DAY ended. {blownUp}");
+                    arrived = "";
                     if (blownUp == null) Happened("The working day is over.");
                     FinishVisitor();
                     if (blownUp != null) Lost(blownUp);
@@ -400,6 +412,7 @@ static class Auto
                 return;
             }
 
+            Arrive();
             // After an error: look at the booth again, instead of standing still for the rest of the day.
             if (retryAt != 0 && Environment.TickCount64 > retryAt)
             {
