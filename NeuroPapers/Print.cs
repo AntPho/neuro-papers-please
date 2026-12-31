@@ -25,6 +25,7 @@ static class Print
 
         // The explanations in the bulletin
         ["Bulletin/passporttut"] = "Pay attention to passport nationality.",
+        ["Bulletin/boothtut"] = "Inspector's Booth: Shutter, Counter, Rule Book, Audio Transcript, Bulletin Storage, Time & Date (a labelled picture of your booth)",
         ["Bulletin/correlatetut"] = "Highlight two pieces of discrepant information from INSPECT mode to enable interrogation.",
         ["Bulletin/missingtut"] = "Missing documents can be correlated by highlighting counter and pertinent entry in rule book.",
         ["Bulletin/ruletut"] = "Correlate pertinent entry in rule book with violating information to enable further options.",
