@@ -259,6 +259,10 @@ static class Auto
     static bool recap;  // she has just inspected something, so repeat the papers
     static bool introduced;  // she has had a first question about this traveller
 
+    // What she hears after stamping
+    const string ReasonThere = "- The REASON FOR DENIAL stamp is available now.", NoReason = "- There is no REASON FOR DENIAL stamp on it.",
+        Done = "If you are done, give everything back with return_documents";
+
     // Things in the booth that are the same for everybody who comes
     static bool SameAllDay(string line) => new[] { "- [Booth/Clock]", "- [Booth/Counter]", "- [Booth/Height]" }.Any(line.StartsWith);
 
@@ -1506,9 +1510,10 @@ static class Auto
             // wrong, nobody tells her: she gets the citation, like always.
             Neuro.ReasonMissing = needsReason && env.hasErrors();
             Plugin.Logger.LogInfo($"STAMPED {verdict} {stampedId}, needs a reason: {needsReason}, reason stamp there: {Neuro.ReasonReady}");
-            state += $"## You have stamped their papers\n- {stampedId}: stamped {verdict}{(reasoned ? ", with a reason" : "")}. It is still on your desk.\n" +
-                (!needsReason ? "" : Neuro.ReasonReady ? "- The REASON FOR DENIAL stamp is available now.\n"
-                    : "- There is no REASON FOR DENIAL stamp on it.\n");
+            var stamp = $"- {stampedId}: stamped {verdict}{(reasoned ? ", with a reason" : "")}. It is still on your desk.";
+            // A new stamp, for example after she changed her mind: then she also hears again what is missing and how to go on
+            if (!told.Contains(stamp)) told.RemoveWhere(l => l is ReasonThere or NoReason or Done);
+            state += $"## You have stamped their papers\n{stamp}\n" + (!needsReason ? "" : (Neuro.ReasonReady ? ReasonThere : NoReason) + "\n");
             // She can change her mind, but only like this: with both stamps on it, the game counts it as denied
             if (verdict == "APPROVED") actions.Add("deny");
             actions.Add("return_documents");
@@ -1622,7 +1627,7 @@ static class Auto
             (Settings.Hints && foundDiscrepancy && canStamp ? "You found a discrepancy: the ministry expects you to deny the traveller " +
                 "unless it was cleared up, and fines you for mistakes. " : "") +
             (wantsBack ? "This person would also take their papers back without a stamp. " : "") +
-            (deciding ? "You have stamped their papers. If you are done, give everything back with return_documents. "
+            (deciding ? $"You have stamped their papers. {Done}. "
                 : confiscated ? "The passport is in the drawer, so your stamp goes on the slip that replaces it. "
                 : canStamp && !hasPassport ? "There is no passport, so your stamp goes on the visa slip. "
                 : comparisons.Count > 0 && !hasPassport ? "There is no passport to stamp, so inspect what is missing. " : "") +

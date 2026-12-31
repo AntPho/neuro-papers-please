@@ -28,6 +28,7 @@ This describes version 0.2.12 with the default settings. The examples are copied
 | [`reread_document`](#when-each-action-is-available) | At most three times per person. The description says so | **Updated** |
 | [Transcript](#the-whole-message) | The person's own words. It gave the exact meaning before, such as `1 month` for "a few weeks" | **Updated** |
 | [Text of the papers](#the-whole-message) | No page numbers, no internal name for plaques, `United Federation` in one line, and one heading per paper | **Updated** |
+| [Stamping](#one-traveller-step-by-step) | After a second stamp, the missing reason stamp and `return_documents` are mentioned again | **Updated** |
 | [Clock of the shift](#the-clock-of-the-shift) | The slower clock after losing because of money is remembered when the game is closed | **Updated** |
 
 ## Words used here
@@ -127,6 +128,8 @@ Nobody comes before the AI calls them. Both messages are loud info.
    - Passport: stamped DENIED, with a reason. It is still on your desk.
    If you are done, give everything back with return_documents.
    ```
+   **Updated:** After every new stamp, for example when the AI changes APPROVED to DENIED, it gets this message completely again.
+
    From day 18, a denial without a reason stamp adds this line: `There is no REASON FOR DENIAL stamp on it.` If the AI has already found a discrepancy, it is this one: `The REASON FOR DENIAL stamp is available now.`
 8. **The AI gives the papers back** with `return_documents`, and the person leaves.
 
