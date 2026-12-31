@@ -71,9 +71,9 @@ static class Desk
             if (paper.def.id == "Transcript") AddTranscript(paper);
             else AddPaper(paper);
         }
-        transcript = spoken.ToString();
+        transcript = spoken.ToString().Replace("\r", "");  // AppendLine adds an extra character on Windows
         // The rules come first, then the rest. Distinct = no doubles.
-        return "## Rules in effect today\n" + Confiscation(env) + "- " + string.Join("\n- ", rules.Distinct()) + "\n" + text;
+        return "## Rules in effect today\n" + Confiscation(env) + "- " + string.Join("\n- ", rules.Distinct()) + "\n" + text.ToString().Replace("\r", "");
 
         // (The functions below only exist inside Describe, so they can use its variables, such as text.)
         // Adds one thing in the booth, if the game lets the player select it now.
@@ -162,7 +162,9 @@ static class Desk
                     var look = paper.deskItem.get_isInFiler() ? null : Looks.Picture(boothEnv, path, value);
                     // A seal that isn't there can't be selected, so then the paper itself is compared with the rule
                     if (look == Looks.NoSeal && boothEnv.autoCanInspectFactPath(id)) facts.Add(id);
-                    if (print) AddLine(path, look ?? value);
+                    // Without its name she can't see which date is which, so then the last part of it comes in front
+                    var label = path == null && name != null && value != "(picture)" ? name[(name.LastIndexOf('/') + 1)..] + ": " : "";
+                    if (print) AddLine(path, label + (look ?? value));
                     else if (path != null && boothEnv.autoCanInspectFactPath(path)) facts.Add(path);  // she can still inspect it
                     // Story.cs may want to remember what a note said.
                     if (about == "" && (id.Contains("Note") || path != null && path.EndsWith("/Message"))) Story.Note(id, value);
