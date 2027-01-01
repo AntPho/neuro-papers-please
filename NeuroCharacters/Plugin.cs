@@ -8,6 +8,7 @@
 //                    once no      yes = only one visit in every story, no = they can come back on another day
 //   face.png       600 x 480 with a see-through background. The game's own people are 150 x 120.
 //   body.png       only if you have it: the whole person, 400 x 736, for the photo of the scanner (100 x 184)
+//   back.png       only together with body.png: the same person from the back. Without it the back is a dark shape
 //
 // A folder with head.txt and head.png only gives one of the game's own people another head. Their body and hat stay:
 //   who     the start of the game's name for them, for example PRISON_GUARD for the guard Calensk
@@ -28,7 +29,7 @@ using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 
-[BepInPlugin("you.papers.characters", "Neuro Characters", "0.2.5")]
+[BepInPlugin("you.papers.characters", "Neuro Characters", "0.2.6")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -53,7 +54,8 @@ class Character
     public bool Visits => Id != "";    // false = only used for photos
     public byte[] Png = System.Array.Empty<byte>();
     public byte[]? BodyPng;            // the whole person, if there is a picture of that
-    app.vis.Image? big, small, photo, body;
+    public byte[]? BackPng;            // the same from the back
+    app.vis.Image? big, small, photo, body, back;
 
     // The pictures as the game wants them. Made when they are needed for the first time.
     // As many pixels as it gets on the screen: the game doesn't smooth pictures when it resizes them.
@@ -61,6 +63,7 @@ class Character
     public app.vis.Image Small => small ??= Resize(Png, Characters.Width, Characters.Height, true);
     public app.vis.Image Photo => photo ??= Print(Small);
     public app.vis.Image? Body => BodyPng == null ? null : body ??= Resize(BodyPng, 100, 184, true);
+    public app.vis.Image? Back => BackPng == null ? null : back ??= Resize(BackPng, 100, 184, true);
 
     // The photo on documents: a few shades of one colour on a light background, like the game's own photos.
     static app.vis.Image Print(app.vis.Image from)
@@ -173,6 +176,8 @@ static class Characters
                 All.Add(character);
                 var body = Path.Combine(dir, "body.png");
                 if (File.Exists(body)) character.BodyPng = File.ReadAllBytes(body);
+                var back = Path.Combine(dir, "back.png");
+                if (File.Exists(body) && File.Exists(back)) character.BackPng = File.ReadAllBytes(back);
                 var file = Path.Combine(dir, "character.txt");
                 if (!File.Exists(file)) { Plugin.Logger.LogInfo($"{Path.GetFileName(dir)} is only used for photos"); continue; }
                 var parts = File.ReadAllText(file).Replace("\r", "").Split("\n---\n", 2);
@@ -496,7 +501,7 @@ static class ShowTravelerPatch
 }
 
 // The photos of the scanner show people undressed. Ours keep their clothes on: from the front you see body.png,
-// and from the back, or without body.png, only a dark shape. Hidden items are separate pictures that the game
+// from the back you see back.png, and without those pictures only a dark shape. Hidden items are separate pictures that the game
 // puts on top, so those can still be found. __1 = from the front.
 // The game puts a photo together from a body (100 x 160) and a head (50 x 50) that starts 24 higher and 27 to the right.
 [HarmonyPatch(typeof(play.day.Traveler), "getBodyImage")]
@@ -505,6 +510,7 @@ static class ScanBodyPatch
     static void Postfix(play.day.Traveler __instance, bool __1, ref app.vis.Image __result)
     {
         if (__result == null || Characters.Find(__instance) is not { } c) return;
+        if (!__1 && c.Back != null) { __result = c.Back.copy(new app.vis.Rect(0, 24, 100, 160)); return; }
         var body = c.Body?.copy(new app.vis.Rect(0, 24, 100, 160));
         __result = body != null && __1 ? body : (body ?? __result.clone()).replaceNonTransparent(Dark);
     }
@@ -518,6 +524,7 @@ static class ScanHeadPatch
     static void Postfix(data.Face __instance, bool __1, ref app.vis.Image __result)
     {
         if (!Characters.Faces.TryGetValue(__instance.Pointer, out var c) || c.Body == null) return;
+        if (!__1 && c.Back != null) { __result = c.Back.copy(new app.vis.Rect(27, 0, 50, 50)); return; }
         var head = c.Body.copy(new app.vis.Rect(27, 0, 50, 50));
         __result = __1 ? head : head.replaceNonTransparent(ScanBodyPatch.Dark);
     }
