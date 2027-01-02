@@ -16,7 +16,7 @@ if ((Get-AuthenticodeSignature "$node\node.exe").Status -ne 'Valid') { throw 'no
 
 # Named one by one, so token.txt and the forms of people can never end up in the zip
 $files = [ordered]@{
-    'start.bat' = "$PSScriptRoot\start.bat"; 'bot.js' = "$PSScriptRoot\bot.js"; 'setup.js' = "$PSScriptRoot\setup.js"; 'README.md' = "$PSScriptRoot\README.md"
+    'start.bat' = "$PSScriptRoot\start.bat"; 'bot.js' = "$PSScriptRoot\bot.js"; 'setup.js' = "$PSScriptRoot\setup.js"; 'lines.js' = "$PSScriptRoot\lines.js"; 'README.md' = "$PSScriptRoot\README.md"
     'node.exe' = "$node\node.exe"; 'node-LICENSE.txt' = "$node\LICENSE"
 }
 $zip = Join-Path $out 'NeuroGuests-Discord.zip'

@@ -5,6 +5,7 @@
 // It only gets to see its own commands and forms, never what people write in the chat.
 const fs = require('fs'), path = require('path');
 const setup = require('./setup.js');
+const kinds = require('./lines.js');
 
 const api = process.env.DISCORD_API || 'https://discord.com/api/v10';
 let guests;                                                                // the folder where the game looks for them
@@ -35,10 +36,7 @@ const tell = (i, content) => respond(i, 4, { content, flags: PRIVATE });
 const edit = (i, data) => call('PATCH', `/webhooks/${app}/${i.token}/messages/@original`, { allowed_mentions: { parse: [] }, ...data });
 
 const commands = [
-    {
-        name: 'passport', description: 'Become a traveller in Papers, Please, with your profile picture', contexts: [0],
-        options: [{ type: 3, name: 'sex', description: 'What your passport says. Without this it is random', choices: [{ name: 'M', value: 'M' }, { name: 'F', value: 'F' }] }],
-    },
+    { name: 'passport', description: 'Become a traveller in Papers, Please, with your profile picture', contexts: [0] },
     { name: 'guests', description: 'Look at the people who want to enter', contexts: [0], default_member_permissions: String(MODERATOR) },
     {
         name: 'results', description: 'Tell in this channel who was let in and who wasn\'t', contexts: [0], default_member_permissions: String(MODERATOR),
@@ -48,17 +46,25 @@ const commands = [
 
 // ---- /passport: the form ----
 
-const field = (id, label, description, placeholder, max, required = true) => ({ type: 18, label, description, component: { type: 4, custom_id: id, style: 1, max_length: max, placeholder, required } });
-const form = sex => ({
-    custom_id: 'form:' + sex, title: 'Your passport',
-    components: [
-        field('name', 'Name', 'First and last name, up to 12 letters each. Everybody will see it.', 'Gary Soup', 25),
-        { type: 18, label: 'Country', component: { type: 3, custom_id: 'country', options: Object.entries(countries).map(([value, label]) => ({ value, label })) } },
-        field('line', 'What do you say at the booth?', 'Don\'t say why you come or for how long, the game already does that.', 'I am here to sell illegal soup.', 70),
-        field('approved', 'What do you say if you are let in?', undefined, 'You will not regret this. Maybe.', 70, false),
-        field('denied', 'What do you say if you are not let in?', undefined, 'My soup will remember this.', 70, false),
-    ],
-});
+// Everything is filled in already, so pressing the button is enough.
+const RANDOM = 'random';
+const label = (label, description, component) => ({ type: 18, label, description, component });
+function form(member) {
+    // Their name on this server, without the signs that don't fit in a passport
+    const name = (member.nick || member.user.global_name || member.user.username).replace(/[^a-z\u00c0-\u017f' ]/gi, '').replace(/ +/g, ' ').trim().slice(0, 25).trim();
+    return {
+        custom_id: 'form', title: 'Your passport',
+        components: [
+            label('Name', 'First and last name, up to 12 letters each. Everybody will see it.', { type: 4, custom_id: 'name', style: 1, max_length: 25, value: name || undefined, placeholder: 'Gary Soup' }),
+            label('Country', undefined, { type: 3, custom_id: 'country', options: [{ value: RANDOM, label: 'Surprise me', default: true }, ...Object.entries(countries).map(([value, label]) => ({ value, label }))] }),
+            label('What kind of traveller are you?', 'This decides what you say at the booth, and when you hear the answer.',
+                { type: 21, custom_id: 'kind', options: Object.entries(kinds).map(([value, k], i) => ({ value, label: k.label, description: k.about, default: i == 0 })) }),
+            label('Your own first words', 'If you like. Without this you say something that fits.', { type: 4, custom_id: 'line', style: 1, max_length: 70, required: false, placeholder: 'I am here to sell illegal soup.' }),
+            label('Sex in the passport', undefined, { type: 21, custom_id: 'sex', options: [{ value: RANDOM, label: 'Surprise me', default: true }, { value: 'M', label: 'M' }, { value: 'F', label: 'F' }] }),
+        ],
+    };
+}
+const pick = list => list[Math.floor(Math.random() * list.length)];
 
 // Why somebody can't sign up now, or nothing.
 function busy(user) {
@@ -73,7 +79,10 @@ async function signUp(i) {
     if (reason) return edit(i, { content: reason });
     const values = Object.fromEntries(i.data.components.map(c => c.component).filter(Boolean).map(c => [c.custom_id, c.values ? c.values[0] : c.value]));
     const readable = /[a-z\u00c0-\u017f]/i;  // the letters that the game has for everybody
-    if (!readable.test(values.name) || !readable.test(values.line) || !countries[values.country]) return edit(i, { content: 'Your form needs a country, and a name and a line in normal letters (A to Z). Use /passport to try again.' });
+    const own = values.line?.trim(), kind = kinds[values.kind] ?? kinds.polite;
+    if (!readable.test(values.name) || own && !readable.test(own)) return edit(i, { content: 'Your name and your own words need normal letters (A to Z). Use /passport to try again.' });
+    const country = countries[values.country] ? values.country : pick(Object.keys(countries));
+    const sex = values.sex == 'M' || values.sex == 'F' ? values.sex : pick(['M', 'F']);
 
     // Their picture on this server, or else their own, or else the one Discord gives to everybody without a picture
     const cdn = process.env.DISCORD_CDN || 'https://cdn.discordapp.com';
@@ -82,10 +91,12 @@ async function signUp(i) {
     const answer = await fetch(picture, { signal: AbortSignal.timeout(10000) });
     if (!answer.ok) throw new Error(`no picture: ${answer.status}`);
 
-    const id = `${Date.now()}-${user.id}`, sex = i.data.custom_id.split(':')[1];  // the time first, so the oldest one is first
+    const id = `${Date.now()}-${user.id}`;  // the time first, so the oldest one is first
     fs.mkdirSync(waiting, { recursive: true });
     fs.writeFileSync(path.join(waiting, id + '.png'), Buffer.from(await answer.arrayBuffer()));
-    fs.writeFileSync(path.join(waiting, id + '.json'), JSON.stringify({ user: user.id, username: user.username, picture, ...values, sex }, null, 1));
+    fs.writeFileSync(path.join(waiting, id + '.json'), JSON.stringify({
+        user: user.id, username: user.username, picture, name: values.name, country, sex, line: own || pick(kind.hello), approved: pick(kind.approved), denied: pick(kind.denied),
+    }, null, 1));
     log(`${user.username} signed up as ${values.name}`);
     await edit(i, { content: 'Thank you! If a moderator says yes, you will walk up to the booth soon. Your papers can be right or wrong, even you don\'t know.' });
 }
@@ -101,7 +112,7 @@ function next(above = '') {
         content: `${above}\n${all.length} waiting. Look at the picture and at every line: it all ends up in the game.`.trim(),
         embeds: [{
             title: plain(g.name), description: `from ${countries[g.country]}, signed up by <@${g.user}> (${plain(g.username)})`, image: { url: g.picture },
-            fields: [{ name: 'At the booth', value: plain(g.line) }, { name: 'Let in', value: plain(g.approved) }, { name: 'Not let in', value: plain(g.denied) }],
+            fields: [{ name: 'First words', value: plain(g.line) }, { name: 'Let in', value: plain(g.approved) }, { name: 'Not let in', value: plain(g.denied) }],
         }],
         components: [{ type: 1, components: [
             { type: 2, style: 3, label: 'Let them in the queue', custom_id: 'yes:' + id },
@@ -171,9 +182,9 @@ async function handle(i) {
     const moderator = (BigInt(i.member.permissions) & (MODERATOR | 8n)) != 0n;  // 8 = administrator
     if (i.type == 2 && i.data.name == 'passport') {
         const reason = busy(i.member.user.id);
-        return reason ? tell(i, reason) : respond(i, 9, form(i.data.options?.[0]?.value ?? ''));
+        return reason ? tell(i, reason) : respond(i, 9, form(i.member));
     }
-    if (i.type == 5 && i.data.custom_id.startsWith('form:')) return signUp(i);
+    if (i.type == 5 && i.data.custom_id == 'form') return signUp(i);
     if (!moderator) return tell(i, 'Only moderators can do that.');
     if (i.type == 2 && i.data.name == 'guests') return respond(i, 4, { ...next(), flags: PRIVATE });
     if (i.type == 2 && i.data.name == 'results') return chooseChannel(i);

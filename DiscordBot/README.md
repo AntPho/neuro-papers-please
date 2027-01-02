@@ -20,13 +20,15 @@ Double-click `start.bat` and keep the window open. Use the same PC as the game.
 
 | Command | For | What it does |
 |---|---|---|
-| `/passport` | everybody | Opens the form: name, country and what you say at the booth |
+| `/passport` | everybody | Opens the form. Everything is filled in already, so one click is enough. You can change your name, your country and what kind of traveller you are |
 | `/guests` | moderators | Shows who wants to enter, with a button to let them in the queue and one to reject them |
 | `/results` | moderators | Tells in that channel who was let in, refused or detained |
 
 Moderators are the people who can manage messages on your server.
 
 Guests come from day 3, not in endless mode. Everybody can have one visitor at a time. The game makes their papers, and nobody knows if they are right.
+
+What the travellers say is in `lines.js`. You can open it with Notepad and add your own.
 
 ## If something is wrong
 

@@ -116,8 +116,9 @@ static class Guests
         if (country == "Kolechia") text.Append("\t? Day/Rules has RuleSearchKolechia\n\t\t= error Rules-SearchKolechia\n");
         if (country != "Arstotzka") text.Append("\t= purpose visit\n");
         text.Append("\t> Intro-Replace\n");
-        if (country != "Arstotzka") text.Append("\t\t\" $ask-purpose\n\t\t\" $state-purpose\n\t\t\" $ask-duration\n\t\t\" $state-duration\n");
+        // Their own words first, so the last thing they say about their trip is what the game compares with their papers
         text.Append($"\t\t\" {line}\n");
+        if (country != "Arstotzka") text.Append("\t\t\" $ask-purpose\n\t\t\" $state-purpose\n\t\t\" $ask-duration\n\t\t\" $state-duration\n");
         if (approved != "") text.Append($"\t> Approved\n\t\t\" {approved}\n");
         if (denied != "") text.Append($"\t> Denied\n\t\t\" {denied}\n");
         return text.ToString();
