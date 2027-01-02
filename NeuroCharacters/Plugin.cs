@@ -44,6 +44,7 @@ public class Plugin : BasePlugin
         new Harmony("you.papers.characters").PatchAll();
         // Visitors who sign up while the game runs: see Guests.cs
         Guests.Folder = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "guests");
+        Guests.Start();
         AddComponent<GuestDoor>();
     }
 }

@@ -1,9 +1,10 @@
 // Visitors who sign up while the game is running, for example from a Discord command. Nothing in the game's files changes:
 // they only exist in memory. Each one is two files in the guests folder, and the picture has to be there first:
 //   <any name>.png    their picture, any size. It becomes the head of a drawn person (.jpg works too)
-//   <any name>.json   { "name": "Gary Soup", "country": "Obristan", "line": "...", "approved": "...", "denied": "..." }
+//   <any name>.json   { "name": "Gary" (without a last name, or without any name, the game makes one up), "country": "Obristan", "line": "...", "approved": "...", "denied": "..." }
 //                         and if you want "sex": "M" or "F", what the passport says,
 //                         and "mistakes": ["name", "photo"], from the list below. The game uses one that is possible on that day
+// The mod writes today.json there: the day, its rules, and which mistakes are possible for foreigners and for people from Arstotzka.
 // Once they have been at the booth, both files go to guests/done. Files with a mistake go to guests/failed, and the log says why.
 // When they leave, guests/done also gets <the same name>.result: { "result": "approved", "denied", "detained" or "left", "day": 5 }
 using System.Text;
@@ -85,12 +86,58 @@ static class Guests
     {
         (day, run, lastPlace) = (newDay, newRun, 0);
         queued.Clear();
+        told = false;
+        Start();  // the rules of the day before
+    }
+
+    static bool told;  // whether today.json is about this day
+    static string TodayFile => Path.Combine(Folder, "today.json");
+    public static void Start() { if (File.Exists(TodayFile)) File.Delete(TodayFile); }
+
+    // Not on the first days: then the game explains itself
+    static bool Fits(play.day.Day day) => day.id >= 3 && day.endless == null && day.travelerIds != null;
+
+    // Writes down what people need to know to choose: the rules of today, as they are in the rulebook, and what can be wrong today.
+    static void Tell(play.day.Day day, play.day.DayRun run)
+    {
+        told = true;
+        var book = run.db.factLib.getFacts("Rules");
+        var (foreigner, native) = (Somebody("Obristan"), Somebody("Arstotzka"));
+        var rules = foreigner.data.get("RULES").ToString()!.Split(';').Where(r => r != "").Select(r => book.getValueText("Rules/" + r, "")).Where(r => r != "").ToList();
+        if (day.confiscationId is { Length: > 0 } taken && run.db.factLib.getConfiscationRuleDesc(taken) is { Length: > 0 } rule) rules.Add(rule);
+        var today = new { day = day.id, game = Environment.ProcessId, rules, foreign = Possible(foreigner), home = Possible(native) };
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(TodayFile + ".part", JsonSerializer.Serialize(today));
+        File.Move(TodayFile + ".part", TodayFile, true);
+        Plugin.Logger.LogInfo($"guests: told the rules of day {day.id}");
+
+        // What the game would know about somebody from there. They never come.
+        data.ErrorContext Somebody(string country)
+        {
+            var id = "NOBODY_" + country;
+            if (run.db.travelerLib.getRootNode().findNode(id) == null) AddPerson(run, id, Describe(id, "", country, "Hello.", "", "", "M", Mistakes(new[] { "honest" })));
+            return day.makeErrorContext(new play.day.TravelerContext(run.db, run.storyState, id, day.facts).makeTravelerSpec(new app.Rand(1)));
+        }
+        string[] Possible(data.ErrorContext person) => mistakes.Where(m => run.db.errorLib.getErrorsForContext(m.Value, person).length > 0).Select(m => m.Key).ToArray();
+    }
+
+    // Adds somebody to the game's list of people.
+    static void AddPerson(play.day.DayRun run, string id, string text)
+    {
+        var people = run.db.travelerLib.getRootNode();
+        var lines = new Array();
+        foreach (var l in text.TrimEnd('\n').Split('\n')) lines.push(l);
+        var person = new data.Node();
+        person.consume(lines, 0, 0);  // the game's own way to read its list
+        people.nodes.add(person);
+        if (people.findNode(id) == null) throw new Exception("the game didn't take them");
     }
 
     public static void Look()
     {
+        if (day != null && run != null && !told && Fits(day)) Tell(day, run);
         if (!Directory.Exists(Folder)) return;
-        foreach (var file in Directory.GetFiles(Folder, "*.json").OrderBy(File.GetLastWriteTimeUtc))
+        foreach (var file in Directory.GetFiles(Folder, "*.json").Where(f => f != TodayFile).OrderBy(File.GetLastWriteTimeUtc))
             if (seen.Add(file))
                 try { Read(file); }
                 catch (Exception e)
@@ -114,13 +161,12 @@ static class Guests
         // The game writes names as First-Last, so there can't be another - in them
         var names = Clean(form.name, 25).Replace("-", " ").Split(" ", 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         names = names.Select(n => new string(n.Where(c => char.IsLetter(c) || c is ' ' or '\'').Take(12).ToArray()).Trim()).Where(n => n != "").ToArray();
-        if (names.Length == 0) throw new Exception("no name");
         var line = Clean(form.line, 70);
         if (line == "") throw new Exception("no line");
         var picture = new[] { ".png", ".jpg" }.Select(e => Path.ChangeExtension(file, e)).FirstOrDefault(File.Exists) ?? throw new Exception("no picture");
         var (face, body, back) = Draw(File.ReadAllBytes(picture));
         var id = $"GUEST_{++number}";
-        var text = Describe(id, $"{names[0]}-{(names.Length > 1 ? names[1] : "")}", country, line, Clean(form.approved, 70), Clean(form.denied, 70), form.sex is "M" or "F" ? form.sex : number % 2 == 0 ? "F" : "M", Mistakes(form.mistakes));
+        var text = Describe(id, names.Length == 0 ? "" : $"{names[0]}-{(names.Length > 1 ? names[1] : "")}", country, line, Clean(form.approved, 70), Clean(form.denied, 70), form.sex is "M" or "F" ? form.sex : number % 2 == 0 ? "F" : "M", Mistakes(form.mistakes));
         waiting[new Character { Folder = id, Id = id, Text = text, Guest = true, Last = -1, Png = face, BodyPng = body, BackPng = back }] = file;
         Plugin.Logger.LogInfo($"{id} signed up: {string.Join(" ", names)} from {country}");
     }
@@ -136,7 +182,7 @@ static class Guests
     // The same as in the character.txt files. The game makes their papers, which can be right or wrong.
     static string Describe(string id, string name, string country, string line, string approved, string denied, string sex, string error)
     {
-        var text = new StringBuilder($"{id}\n\t= nation {country}\n\t= gender {sex}\n\t= name {name}\n{error}");
+        var text = new StringBuilder($"{id}\n\t= nation {country}\n\t= gender {sex}\n{(name == "" ? "" : $"\t= name {name}\n")}{error}");
         if (country == "Kolechia") text.Append("\t? Day/Rules has RuleSearchKolechia\n\t\t= error Rules-SearchKolechia\n");
         if (country != "Arstotzka") text.Append("\t= purpose visit\n");
         text.Append("\t> Intro-Replace\n");
@@ -151,18 +197,8 @@ static class Guests
     // Adds them to the game's list of people and to the queue of today.
     static void Queue(Character guest)
     {
-        // Not on the first days: then the game explains itself
-        if (day == null || run == null || day.id < 3 || day.endless != null || day.travelerIds == null) return;
-        var people = run.db.travelerLib.getRootNode();
-        if (people.findNode(guest.Id) == null)
-        {
-            var lines = new Array();
-            foreach (var l in guest.Text.TrimEnd('\n').Split('\n')) lines.push(l);
-            var person = new data.Node();
-            person.consume(lines, 0, 0);  // the game's own way to read its list
-            people.nodes.add(person);
-            if (people.findNode(guest.Id) == null) throw new Exception("the game didn't take them");
-        }
+        if (day == null || run == null || !Fits(day)) return;
+        if (run.db.travelerLib.getRootNode().findNode(guest.Id) == null) AddPerson(run, guest.Id, guest.Text);
         if (!Characters.All.Contains(guest)) Characters.All.Add(guest);
         // One behind the next person, with somebody else between two guests. Not between the bomb and the guard who helps with it.
         var place = System.Math.Max(day.numMadeTravelers + 1, lastPlace + 2);

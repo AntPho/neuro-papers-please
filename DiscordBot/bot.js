@@ -1,6 +1,7 @@
-// The Discord side of the guests: people sign up with /passport, a moderator lets them in with /guests,
+// The Discord side of the guests: people sign up with /passport, some of them are picked at random,
 // and then the character mod puts them in the queue of the game (NeuroCharacters/Guests.cs).
-// When they leave the booth, the bot tells how it went in the channel where a moderator used /results.
+// Nobody has to check anything: people only choose from lists, and only their Discord name and profile picture are their own.
+// The bot tells who was picked and how it went in the channel where a moderator used /results.
 // It needs Node 22 or newer and nothing else. Start it with start.bat. The first time, setup.js asks for what is missing.
 // It only gets to see its own commands and forms, never what people write in the chat.
 const fs = require('fs'), path = require('path');
@@ -9,16 +10,24 @@ const kinds = require('./lines.js');
 
 const api = process.env.DISCORD_API || 'https://discord.com/api/v10';
 let guests;                                                                // the folder where the game looks for them
-const waiting = process.env.WAITING_DIR || path.join(__dirname, 'waiting');  // who still needs a yes from a moderator
+const waiting = process.env.WAITING_DIR || path.join(__dirname, 'waiting');  // who is in the draw: <number of the person>.json and .png
 const countries = { Arstotzka: 'Arstotzka', Antegria: 'Antegria', Impor: 'Impor', Kolechia: 'Kolechia', Obristan: 'Obristan', Republia: 'Republia', UnitedFed: 'United Federation' };
 const MODERATOR = 1n << 13n;  // the right to manage messages
 const PRIVATE = 64;           // only the person who used the command sees the answer
 
 const log = text => console.log(new Date().toTimeString().slice(0, 8), text);
 const files = dir => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort() : [];
-const read = file => JSON.parse(fs.readFileSync(path.join(waiting, file), 'utf8'));
-const plain = text => (text || '-').replace(/[\\*_~`|>#\[\]()<:@]/g, '\\$&');  // no bold text, links and such
-const remove = id => ['.json', '.png'].forEach(end => fs.rmSync(path.join(waiting, id + end), { force: true }));
+const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const pick = list => list[Math.floor(Math.random() * list.length)];
+
+// What the mod wrote about this day, or nothing if the game isn't open.
+function today() {
+    try {
+        const day = read(path.join(guests, 'today.json'));
+        process.kill(day.game, 0);  // 0 = only look if that program still runs
+        return day;
+    } catch { }
+}
 
 // ---- Talking to Discord ----
 
@@ -37,67 +46,63 @@ const edit = (i, data) => call('PATCH', `/webhooks/${app}/${i.token}/messages/@o
 
 const commands = [
     { name: 'passport', description: 'Become a traveller in Papers, Please, with your profile picture', contexts: [0] },
-    { name: 'guests', description: 'Look at the people who want to enter', contexts: [0], default_member_permissions: String(MODERATOR) },
     {
-        name: 'results', description: 'Tell in this channel who was let in and who wasn\'t', contexts: [0], default_member_permissions: String(MODERATOR),
+        name: 'results', description: 'Tell in this channel who was picked and how it went', contexts: [0], default_member_permissions: String(MODERATOR),
         options: [{ type: 5, name: 'on', description: 'False = stop telling it', required: true }],
     },
 ];
 
 // ---- /passport: the form ----
 
-// Everything is filled in already, so pressing the button is enough.
 const RANDOM = 'random';
-const label = (label, description, component) => ({ type: 18, label, description, component });
-function form(member) {
-    // Their name on this server, without the signs that don't fit in a passport
-    const name = (member.nick || member.user.global_name || member.user.username).replace(/[^a-z\u00c0-\u017f' ]/gi, '').replace(/ +/g, ' ').trim().slice(0, 25).trim();
+// The names are the same as in NeuroCharacters/Guests.cs
+const mistakes = {
+    name: 'The name is different on one paper',
+    photo: 'The photo is somebody else',
+    expired: 'Something is expired',
+    missing: 'I forgot a paper',
+    number: 'The passport number is different on one paper',
+    story: 'I say something else than my papers',
+    hide: 'I hide something under my clothes',
+    seal: 'There is a fake seal on it',
+};
+
+// Something is chosen everywhere already, so pressing the button is enough.
+function form(day) {
+    const choose = (label, description, custom_id, options) => ({ type: 18, label, description, component: { type: 21, custom_id, options } });
+    const possible = Object.keys(mistakes).filter(m => day.foreign.includes(m) || day.home.includes(m));
+    const only = m => !day.home.includes(m) ? 'Only for foreigners' : !day.foreign.includes(m) ? 'Only for people from Arstotzka' : undefined;
     return {
-        custom_id: 'form', title: 'Your passport',
+        custom_id: 'form', title: `Your passport for day ${day.day}`,
         components: [
-            label('Name', 'First and last name, up to 12 letters each. Everybody will see it.', { type: 4, custom_id: 'name', style: 1, max_length: 25, value: name || undefined, placeholder: 'Gary Soup' }),
-            label('Country', undefined, { type: 3, custom_id: 'country', options: [{ value: RANDOM, label: 'Surprise me', default: true }, ...Object.entries(countries).map(([value, label]) => ({ value, label }))] }),
-            label('What kind of traveller are you?', 'This decides what you say at the booth, and when you hear the answer.',
-                { type: 21, custom_id: 'kind', options: Object.entries(kinds).map(([value, k], i) => ({ value, label: k.label, description: k.about, default: i == 0 })) }),
-            label('Your own first words', 'If you like. Without this you say something that fits.', { type: 4, custom_id: 'line', style: 1, max_length: 70, required: false, placeholder: 'I am here to sell illegal soup.' }),
-            label('What is wrong with your papers?', 'The game uses one of the boxes you tick. Nothing ticked is a surprise. Nobody gets told!',
-                { type: 22, custom_id: 'mistakes', required: false, min_values: 0, options: Object.entries(mistakes).map(([value, [label, description]]) => ({ value, label, description })) }),
+            { type: 10, content: `**The rules of today**\n${day.rules.map(rule => '- ' + rule).join('\n')}` },
+            { type: 18, label: 'Country', component: { type: 3, custom_id: 'country', options: [{ value: RANDOM, label: 'Surprise me', default: true }, ...Object.entries(countries).map(([value, label]) => ({ value, label }))] } },
+            choose('What is wrong with your papers?', 'Keep it secret! The person at the booth has to find it.', 'mistake', [
+                { value: RANDOM, label: 'Surprise me', default: true }, { value: 'honest', label: 'Nothing, I am honest' },
+                ...possible.map(m => ({ value: m, label: mistakes[m], description: only(m) })),
+            ]),
+            choose('What kind of traveller are you?', 'This decides what you say.', 'kind',
+                Object.entries(kinds).map(([value, k], i) => ({ value, label: k.label, description: k.about, default: i == 0 }))),
         ],
     };
 }
-// The names are the same as in NeuroCharacters/Guests.cs
-const mistakes = {
-    honest: ['Nothing, I am honest'],
-    name: ['The name is different on one paper'],
-    photo: ['The photo is somebody else'],
-    expired: ['Something is expired'],
-    missing: ['I forgot a paper'],
-    number: ['The passport number is different on one paper', 'Not for people from Arstotzka'],
-    story: ['I say something else than my papers', 'Not for people from Arstotzka'],
-    hide: ['I hide something under my clothes', 'From day 7 for people from Arstotzka, from day 13 for everybody'],
-    seal: ['There is a fake seal on it', 'From day 11, not for people from Arstotzka'],
-};
-const pick = list => list[Math.floor(Math.random() * list.length)];
 
 // Why somebody can't sign up now, or nothing.
-function busy(user) {
-    if (files(waiting).some(f => read(f).user == user)) return 'You already signed up. A moderator still has to look at it.';
-    if (files(guests).some(f => f.endsWith(`-${user}.json`))) return 'You are already in the queue. Wait until you were at the booth.';
+function closed(user) {
+    if (!today()) return 'The border is closed: nobody is playing now, or it is one of the first two days. Try again later.';
+    if (files(guests).some(f => f.endsWith(`-${user}.json`))) return 'You were picked already, and you are in the queue of the game. Good luck!';
 }
 
 async function signUp(i) {
     const user = i.member.user;
     await respond(i, 5, { flags: PRIVATE });  // "thinking": Discord wants an answer within 3 seconds, and the picture can take longer
-    const reason = busy(user.id);
+    const reason = closed(user.id);
     if (reason) return edit(i, { content: reason });
-    const values = Object.fromEntries(i.data.components.map(c => c.component).filter(Boolean).map(c => [c.custom_id, c.type == 3 ? c.values[0] : c.values ?? c.value]));
-    const readable = /[a-z\u00c0-\u017f]/i;  // the letters that the game has for everybody
-    const own = values.line?.trim(), kind = kinds[values.kind] ?? kinds.polite;
-    if (!readable.test(values.name) || own && !readable.test(own)) return edit(i, { content: 'Your name and your own words need normal letters (A to Z). Use /passport to try again.' });
-    const wrong = (values.mistakes ?? []).filter(m => mistakes[m]);
-    // A surprise country is one where what they ticked is possible
-    const home = wrong.includes('hide'), abroad = wrong.some(m => ['number', 'story', 'seal'].includes(m));
-    const country = countries[values.country] ? values.country : home && !abroad ? 'Arstotzka' : pick(Object.keys(countries).filter(c => c != 'Arstotzka' || !abroad));
+    const day = today(), values = Object.fromEntries(i.data.components.map(c => c.component).filter(Boolean).map(c => [c.custom_id, c.values ? c.values[0] : c.value]));
+    const kind = kinds[values.kind] ?? kinds.polite, mistake = mistakes[values.mistake] || values.mistake == 'honest' ? values.mistake : RANDOM;
+    // A surprise country is one where their mistake is possible
+    const fits = Object.keys(countries).filter(c => !mistakes[mistake] || (c == 'Arstotzka' ? day.home : day.foreign).includes(mistake));
+    const country = countries[values.country] ? values.country : pick(fits.length ? fits : Object.keys(countries));
 
     // Their picture on this server, or else their own, or else the one Discord gives to everybody without a picture
     const cdn = process.env.DISCORD_CDN || 'https://cdn.discordapp.com';
@@ -106,55 +111,46 @@ async function signUp(i) {
     const answer = await fetch(picture, { signal: AbortSignal.timeout(10000) });
     if (!answer.ok) throw new Error(`no picture: ${answer.status}`);
 
-    const id = `${Date.now()}-${user.id}`;  // the time first, so the oldest one is first
+    // Only the letters that the game has. It makes up a last name, and a first name too if nothing is left.
+    const name = (i.member.nick || user.global_name || user.username).replace(/[^a-z\u00c0-\u017f]/gi, '').slice(0, 12);
+    const file = path.join(waiting, user.id), again = fs.existsSync(file + '.json');
+    const since = again ? read(file + '.json').since : Date.now();
     fs.mkdirSync(waiting, { recursive: true });
-    fs.writeFileSync(path.join(waiting, id + '.png'), Buffer.from(await answer.arrayBuffer()));
-    fs.writeFileSync(path.join(waiting, id + '.json'), JSON.stringify({
-        user: user.id, username: user.username, picture, name: values.name, country, sex: pick(['M', 'F']), mistakes: wrong, line: own || pick(kind.hello), approved: pick(kind.approved), denied: pick(kind.denied),
+    fs.writeFileSync(file + '.png', Buffer.from(await answer.arrayBuffer()));
+    fs.writeFileSync(file + '.json', JSON.stringify({
+        since, name, country, sex: pick(['M', 'F']), mistakes: mistake == RANDOM ? [] : [mistake],
+        line: pick(kind.hello), approved: pick(kind.approved), denied: pick(kind.denied),
     }, null, 1));
-    log(`${user.username} signed up as ${values.name}`);
-    await edit(i, { content: 'Thank you! If a moderator says yes, you will walk up to the booth soon. Don\'t tell anybody what is wrong with your papers!' });
+    const others = files(waiting).length - 1;
+    log(`${user.username} is in the draw, with ${others} others`);
+    await edit(i, { content: `${again ? 'Your passport is changed.' : 'You are in the draw!'} ${others ? `${others} other${others > 1 ? 's are' : ' is'} waiting too.` : ''} ${settings.people} people are picked at random each time. Until then you can use /passport again to change your passport.` });
 }
 
-// ---- /guests: a moderator says yes or no ----
+// ---- The draw ----
 
-// The first person who is waiting, with buttons. above = what happened to the one before.
-function next(above = '') {
+let settings;  // minutes: how long people can sign up before the first draw. people: how many are picked each time
+
+// Picks some of the people who are waiting, when everybody from the last draw has been at the booth.
+async function draw() {
     const all = files(waiting);
-    if (!all.length) return { content: `${above}\nNobody is waiting.`.trim(), embeds: [], components: [] };
-    const id = all[0].slice(0, -5), g = read(all[0]);
-    return {
-        content: `${above}\n${all.length} waiting. Look at the picture and at every line: it all ends up in the game.`.trim(),
-        embeds: [{
-            title: plain(g.name), description: `from ${countries[g.country]}, signed up by <@${g.user}> (${plain(g.username)})`, image: { url: g.picture },
-            fields: [{ name: 'First words', value: plain(g.line) }, { name: 'Let in', value: plain(g.approved) }, { name: 'Not let in', value: plain(g.denied) }],
-        }],
-        components: [{ type: 1, components: [
-            { type: 2, style: 3, label: 'Let them in the queue', custom_id: 'yes:' + id },
-            { type: 2, style: 4, label: 'Reject', custom_id: 'no:' + id },
-        ] }],
-    };
-}
-
-async function decide(i) {
-    const [answer, id] = i.data.custom_id.split(':');
-    if (!/^\d+-\d+$/.test(id)) return;
-    if (!files(waiting).includes(id + '.json')) return respond(i, 7, next('Somebody else already decided about that one.'));
-    const g = read(id + '.json');
-    if (answer == 'yes') {
+    if (!all.length || files(guests).filter(f => f != 'today.json').length || !today()) return;
+    if (Date.now() - Math.min(...all.map(f => read(path.join(waiting, f)).since)) < settings.minutes * 60000) return;
+    const picked = [];
+    while (picked.length < settings.people && all.length) picked.push(all.splice(Math.floor(Math.random() * all.length), 1)[0].slice(0, -5));
+    picked.forEach((user, n) => {
         // The picture first, and the form under another name until it is complete, because the game looks every second
-        fs.mkdirSync(guests, { recursive: true });
-        fs.copyFileSync(path.join(waiting, id + '.png'), path.join(guests, id + '.png'));
-        const { name, country, line, approved, denied, sex, mistakes } = g;
-        fs.writeFileSync(path.join(guests, id + '.part'), JSON.stringify({ name, country, line, approved, denied, sex, mistakes }));
-        fs.renameSync(path.join(guests, id + '.part'), path.join(guests, id + '.json'));
-    }
-    remove(id);
-    log(`${i.member.user.username} said ${answer} to ${g.name} (${g.username})`);
-    await respond(i, 7, next(answer == 'yes' ? '✅ The last one is in the queue.' : '❌ The last one was rejected.'));
+        const from = path.join(waiting, user), to = path.join(guests, `${Date.now() + n}-${user}`);
+        fs.copyFileSync(from + '.png', to + '.png');
+        fs.copyFileSync(from + '.json', to + '.part');
+        fs.renameSync(to + '.part', to + '.json');
+        fs.rmSync(from + '.json');
+        fs.rmSync(from + '.png');
+    });
+    log(`Picked ${picked.length} of ${picked.length + all.length}`);
+    await tellAll(`🎲 Next at the border: ${picked.map(user => `<@${user}>`).join(', ')}${all.length ? ` (${all.length} still waiting)` : ''}`, picked);
 }
 
-// ---- /results: how it went ----
+// ---- /results: telling it in a channel ----
 
 const channelFile = path.join(waiting, 'channel.txt');  // the number of the channel, if there is one
 const WRITE = 1n << 10n | 1n << 11n;                    // the rights to see a channel and to write in it
@@ -166,44 +162,49 @@ function chooseChannel(i) {
     if (!(rights & 8n) && (rights & WRITE) != WRITE) return tell(i, 'I am not allowed to write here. Give me the rights View Channel and Send Messages in this channel, and use /results again.');
     fs.mkdirSync(waiting, { recursive: true });
     fs.writeFileSync(channelFile, i.channel_id);
-    return tell(i, 'I will tell here how it went for everybody who signed up.');
+    return tell(i, 'I will tell here who was picked and how it went.');
 }
 
-// Looks every few seconds for people who left the booth. The game writes that down next to their form.
-async function tellResults() {
+async function tellAll(content, users) {
+    if (fs.existsSync(channelFile)) await call('POST', `/channels/${fs.readFileSync(channelFile, 'utf8')}/messages`, { content, allowed_mentions: { users } });
+}
+
+// People who left the booth. The game writes that down next to their form.
+async function results() {
     const done = path.join(guests, 'done');
-    let wait = 3;
-    try {
-        for (const file of fs.existsSync(done) ? fs.readdirSync(done).filter(f => f.endsWith('.result')).sort() : []) {
-            const where = path.join(done, file), user = file.match(/^\d+-(\d+)\.result$/)?.[1];
-            if (user && fs.existsSync(channelFile)) {
-                const { result, day } = JSON.parse(fs.readFileSync(where, 'utf8'));
-                const { name } = JSON.parse(fs.readFileSync(where.replace(/result$/, 'json'), 'utf8'));
-                const how = { approved: '✅ was let in', denied: '❌ was not let in', detained: '🚨 was detained' }[result] ?? 'went away without an answer';
-                await call('POST', `/channels/${fs.readFileSync(channelFile, 'utf8')}/messages`, { content: `<@${user}> **${plain(name)}** ${how} on day ${day}.`, allowed_mentions: { users: [user] } });
-                log(`${name}: ${result}`);
-            }
-            fs.rmSync(where);
+    for (const file of fs.existsSync(done) ? fs.readdirSync(done).filter(f => f.endsWith('.result')).sort() : []) {
+        const where = path.join(done, file), user = file.match(/^\d+-(\d+)\.result$/)?.[1];
+        if (user) {
+            const { result, day } = read(where);
+            const how = { approved: '✅ was let in', denied: '❌ was not let in', detained: '🚨 was detained' }[result] ?? 'went away without an answer';
+            await tellAll(`<@${user}> ${how} on day ${day}.`, [user]);
+            log(`${user}: ${result}`);
         }
-    } catch (e) {
-        log(`The results could not be told, trying again in a minute: ${e.message}`);
-        wait = 60;
+        fs.rmSync(where);
     }
-    setTimeout(tellResults, wait * 1000);
+}
+
+async function look() {
+    let wait = 3;
+    for (const job of [results, draw])
+        try { await job(); }
+        catch (e) {
+            log(`Something went wrong, trying again in a minute: ${e.message}`);
+            wait = 60;
+        }
+    setTimeout(look, wait * 1000);
 }
 
 async function handle(i) {
     if (!i.member) return;
     const moderator = (BigInt(i.member.permissions) & (MODERATOR | 8n)) != 0n;  // 8 = administrator
     if (i.type == 2 && i.data.name == 'passport') {
-        const reason = busy(i.member.user.id);
-        return reason ? tell(i, reason) : respond(i, 9, form(i.member));
+        const reason = closed(i.member.user.id);
+        return reason ? tell(i, reason) : respond(i, 9, form(today()));
     }
     if (i.type == 5 && i.data.custom_id == 'form') return signUp(i);
     if (!moderator) return tell(i, 'Only moderators can do that.');
-    if (i.type == 2 && i.data.name == 'guests') return respond(i, 4, { ...next(), flags: PRIVATE });
     if (i.type == 2 && i.data.name == 'results') return chooseChannel(i);
-    if (i.type == 3) return decide(i);
 }
 
 // ---- The connection ----
@@ -251,9 +252,9 @@ async function connect() {
             app = d.application.id;
             try {
                 await call('PUT', `/applications/${app}/commands`, commands);
-                log(`${d.user.username} is online. People can use /passport, moderators /guests and /results`);
+                log(`${d.user.username} is online. People can use /passport, moderators /results`);
             } catch (e) { log(`The commands could not be added: ${e.message}`); }
-            if (!telling) tellResults();
+            if (!telling) look();
             telling = true;
         }
         if (t == 'INTERACTION_CREATE')
@@ -267,7 +268,8 @@ async function connect() {
 }
 
 async function start() {
-    guests = path.join(setup.plugin(await setup.findGame()), 'guests');
+    settings = await setup.settings();
+    guests = path.join(setup.plugin(settings.game), 'guests');
     token = await setup.findToken(api);
     log(`Guests go to ${guests}`);
     log('Keep this window open while you play');

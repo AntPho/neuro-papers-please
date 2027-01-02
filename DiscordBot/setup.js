@@ -38,17 +38,24 @@ function steamFolders() {
     } catch { return []; }
 }
 
-async function findGame() {
-    if (process.env.GAME_DIR) return process.env.GAME_DIR;
-    let game = '';
-    try { game = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).game; } catch { }
+// Everything in settings.json. The draw can be changed there: after how many minutes, and how many people each time.
+async function settings() {
+    let all = { game: '', minutes: 2, people: 3 };
+    try { all = { ...all, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch { }
+    all.game = process.env.GAME_DIR || await findGame(all.game);
+    if (!(all.minutes >= 0)) all.minutes = 2;
+    if (!(all.people >= 1)) all.people = 3;
+    if (!process.env.GAME_DIR) fs.writeFileSync(settingsFile, JSON.stringify(all, null, 1));
+    return all;
+}
+
+async function findGame(game) {
     if (!game) game = steamFolders().map(f => path.join(f, 'steamapps/common/PapersPlease')).find(f => fs.existsSync(path.join(f, 'PapersPlease.exe'))) ?? '';
     while (!game || !fs.existsSync(plugin(game))) {
         if (game) say('', `The character mod is not in ${game}`, 'Extract NeuroCharacters into that folder and press Enter, or give another folder.');
         else say('', 'I can\'t find Papers, Please.', 'In Steam: right click on the game, Manage, Browse local files. Copy the address of that folder.');
         game = await ask('Folder of the game: ') || game;
     }
-    fs.writeFileSync(settingsFile, JSON.stringify({ game }, null, 1));
     return game;
 }
 
@@ -83,7 +90,7 @@ async function makeBot(api) {
         open(`https://discord.com/oauth2/authorize?client_id=${bot.id}&permissions=3072&scope=bot+applications.commands`);
         say('');
         await ask('Press Enter when that is done. ');
-        say('', 'Done! In Discord:', '   /passport      people sign up', '   /guests        moderators let them in', '   /results       tells in that channel how it went', '');
+        say('', 'Done! In Discord:', '   /passport      people sign up, while you play', '   /results       tells in that channel who was picked and how it went', '');
         return { token, bot };
     }
 }
@@ -99,11 +106,11 @@ async function findToken(api) {
             else say('', 'Discord doesn\'t accept the token of your bot anymore, so it needs a new one.');
         } catch { return token; }  // no internet: the bot keeps trying by itself
     found ??= await makeBot(api);
-    // Otherwise a moderator of another server could let people into this game
-    if (found.bot.bot_public) say('', 'Tip: everybody with the link can add your bot to their own server, and let people into your game from there.',
+    // Otherwise people of other servers can come into this game
+    if (found.bot.bot_public) say('', 'Tip: everybody with the link can add your bot to their own server, and people from there can come into your game too.',
         'To stop that, go to https://discord.com/developers/applications and choose your bot.',
         'Under "Installation" set "Install Link" to "None", and under "Bot" switch "Public Bot" off.', '');
     return found.token;
 }
 
-module.exports = { findGame, findToken, plugin };
+module.exports = { settings, findToken, plugin };
