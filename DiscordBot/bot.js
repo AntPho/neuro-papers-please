@@ -52,7 +52,7 @@ const commands = [
     },
 ];
 
-// ---- /passport: the form ----
+// ---- /passport: first the country, then the form ----
 
 const RANDOM = 'random';
 // The names are the same as in NeuroCharacters/Guests.cs
@@ -67,19 +67,30 @@ const mistakes = {
     seal: 'There is a fake seal on it',
 };
 
-// Something is chosen everywhere already, so pressing the button is enough.
-function form(day) {
-    const choose = (label, description, custom_id, options) => ({ type: 18, label, description, component: { type: 21, custom_id, options } });
-    const possible = Object.keys(mistakes).filter(m => day.foreign.includes(m) || day.home.includes(m));
-    const only = m => !day.home.includes(m) ? 'Only for foreigners' : !day.foreign.includes(m) ? 'Only for people from Arstotzka' : undefined;
+const rules = day => `**The rules of day ${day.day}**\n${day.rules.map(rule => '- ' + rule).join('\n')}`;
+
+// What can be wrong today with the papers of somebody from there. A surprise country can still become any country.
+const possible = (day, country) => Object.keys(mistakes).filter(m => country != 'Arstotzka' && day.foreign.includes(m) || [RANDOM, 'Arstotzka'].includes(country) && day.home.includes(m));
+
+// A form can't change while somebody fills it in, so the country comes before it. Buttons, because those can be used again after closing the form.
+function countryButtons(day) {
+    const buttons = [[RANDOM, 'Surprise me'], ...Object.entries(countries)].map(([value, label]) => ({ type: 2, style: value == RANDOM ? 1 : 2, label, custom_id: 'country:' + value }));
     return {
-        custom_id: 'form', title: `Your passport for day ${day.day}`,
+        content: `${rules(day)}\n\n**Where are you from?**`, flags: PRIVATE,
+        components: [buttons.slice(0, 4), buttons.slice(4)].map(row => ({ type: 1, components: row })),
+    };
+}
+
+// Something is chosen everywhere already, so pressing the button is enough.
+function form(day, country) {
+    const choose = (label, description, custom_id, options) => ({ type: 18, label, description, component: { type: 21, custom_id, options } });
+    return {
+        custom_id: 'form:' + country, title: `Your passport: ${countries[country] ?? 'surprise country'}`,
         components: [
-            { type: 10, content: `**The rules of today**\n${day.rules.map(rule => '- ' + rule).join('\n')}` },
-            { type: 18, label: 'Country', component: { type: 3, custom_id: 'country', options: [{ value: RANDOM, label: 'Surprise me', default: true }, ...Object.entries(countries).map(([value, label]) => ({ value, label }))] } },
+            { type: 10, content: rules(day) },
             choose('What is wrong with your papers?', 'Keep it secret! The person at the booth has to find it.', 'mistake', [
                 { value: RANDOM, label: 'Surprise me', default: true }, { value: 'honest', label: 'Nothing, I am honest' },
-                ...possible.map(m => ({ value: m, label: mistakes[m], description: only(m) })),
+                ...possible(day, country).map(m => ({ value: m, label: mistakes[m] })),
             ]),
             choose('What kind of traveller are you?', 'This decides what you say.', 'kind',
                 Object.entries(kinds).map(([value, k], i) => ({ value, label: k.label, description: k.about, default: i == 0 }))),
@@ -95,14 +106,17 @@ function closed(user) {
 
 async function signUp(i) {
     const user = i.member.user;
-    await respond(i, 5, { flags: PRIVATE });  // "thinking": Discord wants an answer within 3 seconds, and the picture can take longer
+    await respond(i, 6);  // Discord wants an answer within 3 seconds, and the picture can take longer. After that the message with the countries changes
     const reason = closed(user.id);
-    if (reason) return edit(i, { content: reason });
-    const day = today(), values = Object.fromEntries(i.data.components.map(c => c.component).filter(Boolean).map(c => [c.custom_id, c.values ? c.values[0] : c.value]));
+    if (reason) return edit(i, { content: reason, components: [] });
+    const day = today(), from = i.data.custom_id.slice(5), values = Object.fromEntries(i.data.components.map(c => c.component).filter(Boolean).map(c => [c.custom_id, c.value]));
     const kind = kinds[values.kind] ?? kinds.polite, mistake = mistakes[values.mistake] || values.mistake == 'honest' ? values.mistake : RANDOM;
+    if (mistakes[mistake] && !possible(day, from).includes(mistake)) {
+        const again = countryButtons(day);
+        return edit(i, { ...again, content: 'A new day started, and that mistake isn\'t possible anymore. Please choose again.\n\n' + again.content, flags: undefined });
+    }
     // A surprise country is one where their mistake is possible
-    const fits = Object.keys(countries).filter(c => !mistakes[mistake] || (c == 'Arstotzka' ? day.home : day.foreign).includes(mistake));
-    const country = countries[values.country] ? values.country : pick(fits.length ? fits : Object.keys(countries));
+    const country = countries[from] ? from : pick(Object.keys(countries).filter(c => !mistakes[mistake] || possible(day, c).includes(mistake)));
 
     // Their picture on this server, or else their own, or else the one Discord gives to everybody without a picture
     const cdn = process.env.DISCORD_CDN || 'https://cdn.discordapp.com';
@@ -123,7 +137,7 @@ async function signUp(i) {
     }, null, 1));
     const others = files(waiting).length - 1;
     log(`${user.username} is in the draw, with ${others} others`);
-    await edit(i, { content: `${again ? 'Your passport is changed.' : 'You are in the draw!'} ${others ? `${others} other${others > 1 ? 's are' : ' is'} waiting too.` : ''} ${settings.people} people are picked at random each time. Until then you can use /passport again to change your passport.` });
+    await edit(i, { content: `${again ? 'Your passport is changed.' : 'You are in the draw!'} ${others ? `${others} other${others > 1 ? 's are' : ' is'} waiting too.` : ''} ${settings.people} people are picked at random each time. Until then you can use /passport again to change your passport.`, components: [] });
 }
 
 // ---- The draw ----
@@ -200,9 +214,13 @@ async function handle(i) {
     const moderator = (BigInt(i.member.permissions) & (MODERATOR | 8n)) != 0n;  // 8 = administrator
     if (i.type == 2 && i.data.name == 'passport') {
         const reason = closed(i.member.user.id);
-        return reason ? tell(i, reason) : respond(i, 9, form(today()));
+        return reason ? tell(i, reason) : respond(i, 4, countryButtons(today()));
     }
-    if (i.type == 5 && i.data.custom_id == 'form') return signUp(i);
+    if (i.type == 3 && i.data.custom_id.startsWith('country:')) {
+        const reason = closed(i.member.user.id);
+        return reason ? respond(i, 7, { content: reason, components: [] }) : respond(i, 9, form(today(), i.data.custom_id.slice(8)));
+    }
+    if (i.type == 5 && i.data.custom_id.startsWith('form:')) return signUp(i);
     if (!moderator) return tell(i, 'Only moderators can do that.');
     if (i.type == 2 && i.data.name == 'results') return chooseChannel(i);
 }
