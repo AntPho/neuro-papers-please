@@ -1,14 +1,13 @@
 // The Discord side of the guests: people sign up with /passport, a moderator lets them in with /guests,
 // and then the character mod puts them in the queue of the game (NeuroCharacters/Guests.cs).
 // When they leave the booth, the bot tells how it went in the channel where a moderator used /results.
-// It needs Node 22 or newer and nothing else. The token of the bot goes in token.txt, next to this file. Start it with start.bat.
+// It needs Node 22 or newer and nothing else. Start it with start.bat. The first time, setup.js asks for what is missing.
 // It only gets to see its own commands and forms, never what people write in the chat.
 const fs = require('fs'), path = require('path');
+const setup = require('./setup.js');
 
 const api = process.env.DISCORD_API || 'https://discord.com/api/v10';
-const game = process.env.GAME_DIR || 'E:/SteamLibrary/steamapps/common/PapersPlease';
-const plugin = path.join(game, 'BepInEx/plugins/NeuroCharacters');
-const guests = path.join(plugin, 'guests');                                // where the game looks for them
+let guests;                                                                // the folder where the game looks for them
 const waiting = process.env.WAITING_DIR || path.join(__dirname, 'waiting');  // who still needs a yes from a moderator
 const countries = { Arstotzka: 'Arstotzka', Antegria: 'Antegria', Impor: 'Impor', Kolechia: 'Kolechia', Obristan: 'Obristan', Republia: 'Republia', UnitedFed: 'United Federation' };
 const MODERATOR = 1n << 13n;  // the right to manage messages
@@ -203,7 +202,7 @@ async function connect() {
     const stop = why => { again(why); socket.close(); };
     socket.onerror = () => { };  // onclose comes after it
     socket.onclose = e => {
-        if (e.code == 4004) { log('Discord doesn\'t accept the token. Make a new one (Bot, Reset Token) and put it in token.txt'); process.exit(1); }
+        if (e.code == 4004) { over = true; clearInterval(beat); setTimeout(start, 3000); return; }  // a wrong token: ask for a new one
         again(`Connection closed (${e.code})`);
     };
     socket.onmessage = async ({ data }) => {
@@ -241,9 +240,11 @@ async function connect() {
     };
 }
 
-const tokenFile = process.env.TOKEN_FILE || path.join(__dirname, 'token.txt');
-token = fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, 'utf8').trim() : '';
-if (!token) { log('Put the token of the bot in token.txt, next to bot.js'); process.exit(1); }
-if (!fs.existsSync(plugin)) { log(`The character mod is not in ${plugin}`); process.exit(1); }
-log(`Guests go to ${guests}`);
-connect();
+async function start() {
+    guests = path.join(setup.plugin(await setup.findGame()), 'guests');
+    token = await setup.findToken(api);
+    log(`Guests go to ${guests}`);
+    log('Keep this window open while you play');
+    connect();
+}
+start();

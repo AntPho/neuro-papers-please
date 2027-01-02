@@ -1,3 +1,4 @@
 # The token is a password, and the waiting folder has what people signed up with
 token.txt
+settings.json
 waiting/
