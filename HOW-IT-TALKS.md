@@ -2,9 +2,9 @@
 
 What the AI receives, in which order, and when it can do what.
 
-This describes version 0.2.12 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
+This describes version 0.3.0 with the default settings. The examples are copied from the logs of real test runs, most of them from day 19.
 
-**New** and **Updated** mark what changed since version 0.2.11. There is a [short list](#what-changed-in-0212) too.
+**New** and **Updated** mark what changed since version 0.2.11. There is a [short list](#what-changed-in-0212) too. Version 0.3.0 talks the same way as 0.2.12.
 
 - [What changed in 0.2.12](#what-changed-in-0212)
 - [Words used here](#words-used-here)

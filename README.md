@@ -25,6 +25,12 @@ An optional second mod adds Neuro, Evil, Camila, Crelly and other characters to 
 
 Click a preview for the full video. These are test recordings: the game runs about 3x too fast, the visitors were chosen for the test, and a script made the decisions instead of an AI.
 
+## Guests from Discord
+
+With the second mod and a small Discord bot, people on your server can become travellers while you play. They type `/passport`, see the rules of the day, and choose a country and what is wrong with their papers. Some of them are picked at random and come to the booth with their Discord name and profile picture. The AI isn't told what they chose.
+
+To set it up, download `NeuroGuests-Discord-<version>.zip` from [Releases](https://github.com/AntPho/neuro-papers-please/releases), extract it anywhere and double-click `start.bat`. See its [README](DiscordBot/README.md).
+
 ## How to run
 
 You need Windows and **Papers, Please** on Steam.

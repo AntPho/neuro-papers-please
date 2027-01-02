@@ -6,7 +6,7 @@ Only the person who runs the game does this setup, once. It takes a few minutes.
 
 ## Setup
 
-1. Install the Neuro Characters mod in your game.
+1. Install the Neuro Characters mod, version 0.3.0 or newer, in your game.
 2. Extract this folder anywhere you like.
 3. Double-click `start.bat` and do what it says. It finds your game, opens the right pages on Discord and asks for the token of your bot.
 

@@ -1,4 +1,4 @@
-# Makes release\NeuroGuests-Discord.zip: the bot with its own Node, so nobody has to install that. Nothing is uploaded.
+# Makes release\NeuroGuests-Discord-<version>.zip, with the version of the character mod: the bot with its own Node, so nobody has to install that. Nothing is uploaded.
 # Run it from anywhere:  powershell -ExecutionPolicy Bypass -File make-release.ps1
 $ErrorActionPreference = 'Stop'
 $out = Join-Path (Split-Path $PSScriptRoot) 'release'   # ignored by git
@@ -19,7 +19,8 @@ $files = [ordered]@{
     'start.bat' = "$PSScriptRoot\start.bat"; 'bot.js' = "$PSScriptRoot\bot.js"; 'setup.js' = "$PSScriptRoot\setup.js"; 'lines.js' = "$PSScriptRoot\lines.js"; 'README.md' = "$PSScriptRoot\README.md"
     'node.exe' = "$node\node.exe"; 'node-LICENSE.txt' = "$node\LICENSE"
 }
-$zip = Join-Path $out 'NeuroGuests-Discord.zip'
+if ((Get-Content (Join-Path (Split-Path $PSScriptRoot) 'NeuroCharacters\Plugin.cs') -Raw) -notmatch 'BepInPlugin\("[^"]+", "[^"]+", "([^"]+)"\)') { throw 'No version found in Plugin.cs' }
+$zip = Join-Path $out "NeuroGuests-Discord-$($Matches[1]).zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')

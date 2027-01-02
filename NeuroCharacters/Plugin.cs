@@ -29,7 +29,7 @@ using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 
-[BepInPlugin("you.papers.characters", "Neuro Characters", "0.2.6")]
+[BepInPlugin("you.papers.characters", "Neuro Characters", "0.3.0")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
