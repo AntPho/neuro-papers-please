@@ -26,7 +26,7 @@ Double-click `start.bat` and keep the window open. Use the same PC as the game.
 
 Moderators are the people who can manage messages on your server.
 
-Guests come from day 3, not in endless mode. Everybody can have one visitor at a time. The game makes their papers, and nobody knows if they are right.
+Guests come from day 3, not in endless mode. Everybody can have one visitor at a time. They choose what is wrong with their papers, and the game uses one of those that is possible on that day. If none is, their papers are right. The moderator and the person at the booth don't get told.
 
 What the travellers say is in `lines.js`. You can open it with Notepad and add your own.
 

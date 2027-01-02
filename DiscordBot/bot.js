@@ -60,10 +60,23 @@ function form(member) {
             label('What kind of traveller are you?', 'This decides what you say at the booth, and when you hear the answer.',
                 { type: 21, custom_id: 'kind', options: Object.entries(kinds).map(([value, k], i) => ({ value, label: k.label, description: k.about, default: i == 0 })) }),
             label('Your own first words', 'If you like. Without this you say something that fits.', { type: 4, custom_id: 'line', style: 1, max_length: 70, required: false, placeholder: 'I am here to sell illegal soup.' }),
-            label('Sex in the passport', undefined, { type: 21, custom_id: 'sex', options: [{ value: RANDOM, label: 'Surprise me', default: true }, { value: 'M', label: 'M' }, { value: 'F', label: 'F' }] }),
+            label('What is wrong with your papers?', 'The game uses one of the boxes you tick. Nothing ticked is a surprise. Nobody gets told!',
+                { type: 22, custom_id: 'mistakes', required: false, min_values: 0, options: Object.entries(mistakes).map(([value, [label, description]]) => ({ value, label, description })) }),
         ],
     };
 }
+// The names are the same as in NeuroCharacters/Guests.cs
+const mistakes = {
+    honest: ['Nothing, I am honest'],
+    name: ['The name is different on one paper'],
+    photo: ['The photo is somebody else'],
+    expired: ['Something is expired'],
+    missing: ['I forgot a paper'],
+    number: ['The passport number is different on one paper', 'Not for people from Arstotzka'],
+    story: ['I say something else than my papers', 'Not for people from Arstotzka'],
+    hide: ['I hide something under my clothes', 'From day 7 for people from Arstotzka, from day 13 for everybody'],
+    seal: ['There is a fake seal on it', 'From day 11, not for people from Arstotzka'],
+};
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
 // Why somebody can't sign up now, or nothing.
@@ -77,12 +90,14 @@ async function signUp(i) {
     await respond(i, 5, { flags: PRIVATE });  // "thinking": Discord wants an answer within 3 seconds, and the picture can take longer
     const reason = busy(user.id);
     if (reason) return edit(i, { content: reason });
-    const values = Object.fromEntries(i.data.components.map(c => c.component).filter(Boolean).map(c => [c.custom_id, c.values ? c.values[0] : c.value]));
+    const values = Object.fromEntries(i.data.components.map(c => c.component).filter(Boolean).map(c => [c.custom_id, c.type == 3 ? c.values[0] : c.values ?? c.value]));
     const readable = /[a-z\u00c0-\u017f]/i;  // the letters that the game has for everybody
     const own = values.line?.trim(), kind = kinds[values.kind] ?? kinds.polite;
     if (!readable.test(values.name) || own && !readable.test(own)) return edit(i, { content: 'Your name and your own words need normal letters (A to Z). Use /passport to try again.' });
-    const country = countries[values.country] ? values.country : pick(Object.keys(countries));
-    const sex = values.sex == 'M' || values.sex == 'F' ? values.sex : pick(['M', 'F']);
+    const wrong = (values.mistakes ?? []).filter(m => mistakes[m]);
+    // A surprise country is one where what they ticked is possible
+    const home = wrong.includes('hide'), abroad = wrong.some(m => ['number', 'story', 'seal'].includes(m));
+    const country = countries[values.country] ? values.country : home && !abroad ? 'Arstotzka' : pick(Object.keys(countries).filter(c => c != 'Arstotzka' || !abroad));
 
     // Their picture on this server, or else their own, or else the one Discord gives to everybody without a picture
     const cdn = process.env.DISCORD_CDN || 'https://cdn.discordapp.com';
@@ -95,10 +110,10 @@ async function signUp(i) {
     fs.mkdirSync(waiting, { recursive: true });
     fs.writeFileSync(path.join(waiting, id + '.png'), Buffer.from(await answer.arrayBuffer()));
     fs.writeFileSync(path.join(waiting, id + '.json'), JSON.stringify({
-        user: user.id, username: user.username, picture, name: values.name, country, sex, line: own || pick(kind.hello), approved: pick(kind.approved), denied: pick(kind.denied),
+        user: user.id, username: user.username, picture, name: values.name, country, sex: pick(['M', 'F']), mistakes: wrong, line: own || pick(kind.hello), approved: pick(kind.approved), denied: pick(kind.denied),
     }, null, 1));
     log(`${user.username} signed up as ${values.name}`);
-    await edit(i, { content: 'Thank you! If a moderator says yes, you will walk up to the booth soon. Your papers can be right or wrong, even you don\'t know.' });
+    await edit(i, { content: 'Thank you! If a moderator says yes, you will walk up to the booth soon. Don\'t tell anybody what is wrong with your papers!' });
 }
 
 // ---- /guests: a moderator says yes or no ----
@@ -130,8 +145,8 @@ async function decide(i) {
         // The picture first, and the form under another name until it is complete, because the game looks every second
         fs.mkdirSync(guests, { recursive: true });
         fs.copyFileSync(path.join(waiting, id + '.png'), path.join(guests, id + '.png'));
-        const { name, country, line, approved, denied, sex } = g;
-        fs.writeFileSync(path.join(guests, id + '.part'), JSON.stringify({ name, country, line, approved, denied, sex }));
+        const { name, country, line, approved, denied, sex, mistakes } = g;
+        fs.writeFileSync(path.join(guests, id + '.part'), JSON.stringify({ name, country, line, approved, denied, sex, mistakes }));
         fs.renameSync(path.join(guests, id + '.part'), path.join(guests, id + '.json'));
     }
     remove(id);

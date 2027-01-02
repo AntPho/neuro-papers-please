@@ -2,7 +2,8 @@
 // they only exist in memory. Each one is two files in the guests folder, and the picture has to be there first:
 //   <any name>.png    their picture, any size. It becomes the head of a drawn person (.jpg works too)
 //   <any name>.json   { "name": "Gary Soup", "country": "Obristan", "line": "...", "approved": "...", "denied": "..." }
-//                         and if you want "sex": "M" or "F", what the passport says
+//                         and if you want "sex": "M" or "F", what the passport says,
+//                         and "mistakes": ["name", "photo"], from the list below. The game uses one that is possible on that day
 // Once they have been at the booth, both files go to guests/done. Files with a mistake go to guests/failed, and the log says why.
 // When they leave, guests/done also gets <the same name>.result: { "result": "approved", "denied", "detained" or "left", "day": 5 }
 using System.Text;
@@ -44,6 +45,7 @@ static class Guests
         public string? approved { get; set; }
         public string? denied { get; set; }
         public string? sex { get; set; }
+        public string[]? mistakes { get; set; }
     }
 
     public static string Folder = "";
@@ -55,6 +57,28 @@ static class Guests
     static readonly HashSet<Character> queued = new();  // who has a place in the queue of today
 
     static readonly string[] countries = { "Arstotzka", "Antegria", "Impor", "Kolechia", "Obristan", "Republia", "UnitedFed" };
+
+    // What can be wrong with their papers, and the names that the game has for it (Errors.txt).
+    static readonly Dictionary<string, string> mistakes = new()
+    {
+        ["name"] = "-WrongName<",
+        ["photo"] = "-WrongFaceError<",
+        ["expired"] = "-(Expired|WrongExpiration|WrongUseDate|WrongEndDate)<",
+        ["missing"] = "-Missing<",
+        ["number"] = "-WrongId<",
+        ["story"] = "<speech>",       // says something else than the papers about their trip
+        ["hide"] = "<contraband>",    // something under their clothes, as soon as people can be searched
+        ["seal"] = "-WrongSeal<",     // as soon as there are forgeries
+    };
+
+    // Without a choice it's a surprise, like for the other characters. "honest" is a choice too. Who picks more than one gets one of them.
+    static string Mistakes(string[]? chosen)
+    {
+        var wrong = (chosen ?? System.Array.Empty<string>()).Distinct().Where(mistakes.ContainsKey).Select(m => mistakes[m]).ToList();
+        if (chosen?.Contains("honest") != true && wrong.Count == 0) return "\t= error\n\t\tx 1 --\n\t\tx 2 <generic> <missing> <speech>\n";
+        var honest = chosen!.Contains("honest") ? "\t\tx 1 --\n" : "";
+        return "\t= error\n" + honest + (wrong.Count == 0 ? "" : $"\t\tx {wrong.Count} {string.Join(" ", wrong)}\n");
+    }
 
     // A day starts. Who didn't get their turn yesterday gets a new place.
     public static void NewDay(play.day.Day newDay, play.day.DayRun newRun)
@@ -96,7 +120,7 @@ static class Guests
         var picture = new[] { ".png", ".jpg" }.Select(e => Path.ChangeExtension(file, e)).FirstOrDefault(File.Exists) ?? throw new Exception("no picture");
         var (face, body, back) = Draw(File.ReadAllBytes(picture));
         var id = $"GUEST_{++number}";
-        var text = Describe(id, $"{names[0]}-{(names.Length > 1 ? names[1] : "")}", country, line, Clean(form.approved, 70), Clean(form.denied, 70), form.sex is "M" or "F" ? form.sex : number % 2 == 0 ? "F" : "M");
+        var text = Describe(id, $"{names[0]}-{(names.Length > 1 ? names[1] : "")}", country, line, Clean(form.approved, 70), Clean(form.denied, 70), form.sex is "M" or "F" ? form.sex : number % 2 == 0 ? "F" : "M", Mistakes(form.mistakes));
         waiting[new Character { Folder = id, Id = id, Text = text, Guest = true, Last = -1, Png = face, BodyPng = body, BackPng = back }] = file;
         Plugin.Logger.LogInfo($"{id} signed up: {string.Join(" ", names)} from {country}");
     }
@@ -110,9 +134,9 @@ static class Guests
     }
 
     // The same as in the character.txt files. The game makes their papers, which can be right or wrong.
-    static string Describe(string id, string name, string country, string line, string approved, string denied, string sex)
+    static string Describe(string id, string name, string country, string line, string approved, string denied, string sex, string error)
     {
-        var text = new StringBuilder($"{id}\n\t= nation {country}\n\t= gender {sex}\n\t= name {name}\n\t= error\n\t\tx 1 --\n\t\tx 2 <generic> <missing> <speech>\n");
+        var text = new StringBuilder($"{id}\n\t= nation {country}\n\t= gender {sex}\n\t= name {name}\n{error}");
         if (country == "Kolechia") text.Append("\t? Day/Rules has RuleSearchKolechia\n\t\t= error Rules-SearchKolechia\n");
         if (country != "Arstotzka") text.Append("\t= purpose visit\n");
         text.Append("\t> Intro-Replace\n");
