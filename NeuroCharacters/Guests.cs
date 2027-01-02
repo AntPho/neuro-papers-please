@@ -4,8 +4,10 @@
 //   <any name>.json   { "name": "Gary Soup", "country": "Obristan", "line": "...", "approved": "...", "denied": "..." }
 //                         and if you want "sex": "M" or "F", what the passport says
 // Once they have been at the booth, both files go to guests/done. Files with a mistake go to guests/failed, and the log says why.
+// When they leave, guests/done also gets <the same name>.result: { "result": "approved", "denied", "detained" or "left", "day": 5 }
 using System.Text;
 using System.Text.Json;
+using HarmonyLib;
 using UnityEngine;
 
 class GuestDoor : MonoBehaviour
@@ -19,6 +21,16 @@ class GuestDoor : MonoBehaviour
         next = Time.realtimeSinceStartup + 1;
         try { Guests.Look(); }
         catch (Exception e) { Plugin.Logger.LogError($"guests: {e}"); next += 30; }
+    }
+}
+
+[HarmonyPatch(typeof(play.day.BoothEnv), "clearTraveler")]
+static class TravelerLeavesPatch
+{
+    static void Prefix(play.day.BoothEnv __instance)
+    {
+        try { Guests.Left(__instance); }
+        catch (Exception e) { Plugin.Logger.LogError($"guests: {e}"); }
     }
 }
 
@@ -140,7 +152,24 @@ static class Guests
     // They are at the booth.
     public static void Came(Character guest)
     {
-        if (waiting.Remove(guest, out var file)) PutAway(file, "done");
+        if (!waiting.Remove(guest, out var file)) return;
+        PutAway(file, "done");
+        atBooth = (guest.Id, Path.Combine(Folder, "done", Path.GetFileNameWithoutExtension(file)));
+    }
+
+    static (string Id, string File) atBooth = ("", "");
+
+    // They leave the booth. Anybody can see this: a stamp, or the guards who take them away.
+    public static void Left(play.day.BoothEnv env)
+    {
+        if (atBooth.Id == "" || env.traveler?.specId != atBooth.Id) return;
+        var stamp = env.facts.getValueText("Traveler/Approval", "");
+        var result = env.traveler.detained ? "detained" : stamp == "APPROVED" ? "approved" : stamp == "DENIED" ? "denied" : "left";
+        // Under another name until it is complete, because the bot may be looking
+        File.WriteAllText(atBooth.File + ".part", JsonSerializer.Serialize(new { result, day = env.day.id }));
+        File.Move(atBooth.File + ".part", atBooth.File + ".result", true);
+        Plugin.Logger.LogInfo($"{atBooth.Id} was here: {result}");
+        atBooth = ("", "");
     }
 
     static void PutAway(string file, string where)

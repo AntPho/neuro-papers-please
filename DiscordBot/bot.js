@@ -1,5 +1,6 @@
 // The Discord side of the guests: people sign up with /passport, a moderator lets them in with /guests,
 // and then the character mod puts them in the queue of the game (NeuroCharacters/Guests.cs).
+// When they leave the booth, the bot tells how it went in the channel where a moderator used /results.
 // It needs Node 22 or newer and nothing else. The token of the bot goes in token.txt, next to this file. Start it with start.bat.
 // It only gets to see its own commands and forms, never what people write in the chat.
 const fs = require('fs'), path = require('path');
@@ -16,6 +17,7 @@ const PRIVATE = 64;           // only the person who used the command sees the a
 const log = text => console.log(new Date().toTimeString().slice(0, 8), text);
 const files = dir => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort() : [];
 const read = file => JSON.parse(fs.readFileSync(path.join(waiting, file), 'utf8'));
+const plain = text => (text || '-').replace(/[\\*_~`|>#\[\]()<:@]/g, '\\$&');  // no bold text, links and such
 const remove = id => ['.json', '.png'].forEach(end => fs.rmSync(path.join(waiting, id + end), { force: true }));
 
 // ---- Talking to Discord ----
@@ -39,6 +41,10 @@ const commands = [
         options: [{ type: 3, name: 'sex', description: 'What your passport says. Without this it is random', choices: [{ name: 'M', value: 'M' }, { name: 'F', value: 'F' }] }],
     },
     { name: 'guests', description: 'Look at the people who want to enter', contexts: [0], default_member_permissions: String(MODERATOR) },
+    {
+        name: 'results', description: 'Tell in this channel who was let in and who wasn\'t', contexts: [0], default_member_permissions: String(MODERATOR),
+        options: [{ type: 5, name: 'on', description: 'False = stop telling it', required: true }],
+    },
 ];
 
 // ---- /passport: the form ----
@@ -49,7 +55,7 @@ const form = sex => ({
     components: [
         field('name', 'Name', 'First and last name, up to 12 letters each. Everybody will see it.', 'Gary Soup', 25),
         { type: 18, label: 'Country', component: { type: 3, custom_id: 'country', options: Object.entries(countries).map(([value, label]) => ({ value, label })) } },
-        field('line', 'What do you say at the booth?', undefined, 'I am here to sell illegal soup.', 70),
+        field('line', 'What do you say at the booth?', 'Don\'t say why you come or for how long, the game already does that.', 'I am here to sell illegal soup.', 70),
         field('approved', 'What do you say if you are let in?', undefined, 'You will not regret this. Maybe.', 70, false),
         field('denied', 'What do you say if you are not let in?', undefined, 'My soup will remember this.', 70, false),
     ],
@@ -92,7 +98,6 @@ function next(above = '') {
     const all = files(waiting);
     if (!all.length) return { content: `${above}\nNobody is waiting.`.trim(), embeds: [], components: [] };
     const id = all[0].slice(0, -5), g = read(all[0]);
-    const plain = text => (text || '-').replace(/[\\*_~`|>#\[\]()<:@]/g, '\\$&');  // no bold text, links and such
     return {
         content: `${above}\n${all.length} waiting. Look at the picture and at every line: it all ends up in the game.`.trim(),
         embeds: [{
@@ -124,6 +129,44 @@ async function decide(i) {
     await respond(i, 7, next(answer == 'yes' ? '✅ The last one is in the queue.' : '❌ The last one was rejected.'));
 }
 
+// ---- /results: how it went ----
+
+const channelFile = path.join(waiting, 'channel.txt');  // the number of the channel, if there is one
+const WRITE = 1n << 10n | 1n << 11n;                    // the rights to see a channel and to write in it
+
+function chooseChannel(i) {
+    fs.rmSync(channelFile, { force: true });
+    if (!i.data.options[0].value) return tell(i, 'I don\'t tell the results anymore.');
+    const rights = BigInt(i.app_permissions);
+    if (!(rights & 8n) && (rights & WRITE) != WRITE) return tell(i, 'I am not allowed to write here. Give me the rights View Channel and Send Messages in this channel, and use /results again.');
+    fs.mkdirSync(waiting, { recursive: true });
+    fs.writeFileSync(channelFile, i.channel_id);
+    return tell(i, 'I will tell here how it went for everybody who signed up.');
+}
+
+// Looks every few seconds for people who left the booth. The game writes that down next to their form.
+async function tellResults() {
+    const done = path.join(guests, 'done');
+    let wait = 3;
+    try {
+        for (const file of fs.existsSync(done) ? fs.readdirSync(done).filter(f => f.endsWith('.result')).sort() : []) {
+            const where = path.join(done, file), user = file.match(/^\d+-(\d+)\.result$/)?.[1];
+            if (user && fs.existsSync(channelFile)) {
+                const { result, day } = JSON.parse(fs.readFileSync(where, 'utf8'));
+                const { name } = JSON.parse(fs.readFileSync(where.replace(/result$/, 'json'), 'utf8'));
+                const how = { approved: '✅ was let in', denied: '❌ was not let in', detained: '🚨 was detained' }[result] ?? 'went away without an answer';
+                await call('POST', `/channels/${fs.readFileSync(channelFile, 'utf8')}/messages`, { content: `<@${user}> **${plain(name)}** ${how} on day ${day}.`, allowed_mentions: { users: [user] } });
+                log(`${name}: ${result}`);
+            }
+            fs.rmSync(where);
+        }
+    } catch (e) {
+        log(`The results could not be told, trying again in a minute: ${e.message}`);
+        wait = 60;
+    }
+    setTimeout(tellResults, wait * 1000);
+}
+
 async function handle(i) {
     if (!i.member) return;
     const moderator = (BigInt(i.member.permissions) & (MODERATOR | 8n)) != 0n;  // 8 = administrator
@@ -134,12 +177,13 @@ async function handle(i) {
     if (i.type == 5 && i.data.custom_id.startsWith('form:')) return signUp(i);
     if (!moderator) return tell(i, 'Only moderators can do that.');
     if (i.type == 2 && i.data.name == 'guests') return respond(i, 4, { ...next(), flags: PRIVATE });
+    if (i.type == 2 && i.data.name == 'results') return chooseChannel(i);
     if (i.type == 3) return decide(i);
 }
 
 // ---- The connection ----
 
-let tries = 0;
+let tries = 0, telling = false;
 async function connect() {
     let number = null, heard = true, beat, over = false;
     const again = why => {
@@ -182,8 +226,10 @@ async function connect() {
             app = d.application.id;
             try {
                 await call('PUT', `/applications/${app}/commands`, commands);
-                log(`${d.user.username} is online. People can use /passport, moderators /guests`);
+                log(`${d.user.username} is online. People can use /passport, moderators /guests and /results`);
             } catch (e) { log(`The commands could not be added: ${e.message}`); }
+            if (!telling) tellResults();
+            telling = true;
         }
         if (t == 'INTERACTION_CREATE')
             try { await handle(d); }
