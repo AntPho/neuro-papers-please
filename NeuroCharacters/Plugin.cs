@@ -42,6 +42,9 @@ public class Plugin : BasePlugin
         Voice.Volume = Config.Bind("Sound", "VoiceVolume", 0.6f, "How loud the real voices are, 0 to 1. With 0 everybody mumbles like in the normal game.").Value;
         Characters.Load(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "characters"));
         new Harmony("you.papers.characters").PatchAll();
+        // Visitors who sign up while the game runs: see Guests.cs
+        Guests.Folder = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "guests");
+        AddComponent<GuestDoor>();
     }
 }
 
@@ -50,7 +53,7 @@ class Character
     public string Folder = "";
     public string Id = "", Text = "";  // the game's name for this person, and the whole description
     public int First, Last, Chance;    // the days they can come, and how likely that is on each day
-    public bool Once;
+    public bool Once, Guest;           // Guest = signed up while the game was running
     public bool Visits => Id != "";    // false = only used for photos
     public byte[] Png = System.Array.Empty<byte>();
     public byte[]? BodyPng;            // the whole person, if there is a picture of that
@@ -267,7 +270,7 @@ static class Characters
         }
         // For testing: NEURO_TEST_ROW=1 puts them at the front of the queue, in the order of their folders
         var row = Environment.GetEnvironmentVariable("NEURO_TEST_ROW") == "1" ? 0 : -1;
-        foreach (var c in All.Where(c => c.Visits && day.id >= c.First && day.id <= c.Last))
+        foreach (var c in All.Where(c => c.Visits && !c.Guest && day.id >= c.First && day.id <= c.Last))
         {
             if (Roll(story, c.Id, day.id, "come", 100) >= c.Chance) continue;
             if (c.Once && Fact(CameFact + c.Id) < day.id) { Plugin.Logger.LogInfo($"{c.Id} was already here on day {Fact(CameFact + c.Id)}"); continue; }
@@ -292,7 +295,7 @@ static class Characters
     {
         (OwnFace, WrongPhoto) = (null, null);
         var current = All.FirstOrDefault(c => c.Visits && c.Id == id);
-        var others = All.Where(c => current != null && !c.Png.SequenceEqual(current.Png)).ToList();
+        var others = All.Where(c => current != null && !c.Guest && !c.Png.SequenceEqual(current.Png)).ToList();
         // For testing: NEURO_TEST_PHOTO=turtle always uses that one for wrong photos
         if (Environment.GetEnvironmentVariable("NEURO_TEST_PHOTO") is { Length: > 0 } wanted) others.RemoveAll(c => c.Folder != wanted);
         impostor = others.Count == 0 ? null : others[random.Next(others.Count)];
@@ -303,7 +306,8 @@ static class Characters
     public static app.vis.Image? WrongPhoto { get; private set; }
     public static void Made(play.day.Traveler traveler)
     {
-        facts?.setValueInt(CameFact + traveler.specId, today);
+        if (Find(traveler) is { Guest: true } guest) Guests.Came(guest);
+        else facts?.setValueInt(CameFact + traveler.specId, today);
         OwnFace = traveler.face.spec.toString();
         if (traveler.modifiedError?.id.Contains("WrongFace") == true) WrongPhoto = impostor?.Photo;
     }
@@ -428,6 +432,7 @@ static class NewDayPatch
     static void Postfix(play.day.Day __0, play.day.DayRun __1, play.day.Endless __3)
     {
         Characters.Making(null);
+        Guests.NewDay(__0, __1);
         try { if (__3 == null && __0.travelerIds != null) Characters.Invite(__0, __1); }
         catch (Exception e) { Plugin.Logger.LogError(e); }
     }

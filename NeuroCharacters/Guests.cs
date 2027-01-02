@@ -1,0 +1,206 @@
+// Visitors who sign up while the game is running, for example from a Discord command. Nothing in the game's files changes:
+// they only exist in memory. Each one is two files in the guests folder, and the picture has to be there first:
+//   <any name>.png    their picture, any size. It becomes the head of a drawn person (.jpg works too)
+//   <any name>.json   { "name": "Gary Soup", "country": "Obristan", "line": "...", "approved": "...", "denied": "..." }
+// Once they have been at the booth, both files go to guests/done. What is wrong with a file is in the log.
+using System.Text;
+using System.Text.Json;
+using UnityEngine;
+
+class GuestDoor : MonoBehaviour
+{
+    public GuestDoor(IntPtr pointer) : base(pointer) { }
+
+    float next;
+    void Update()
+    {
+        if (Time.realtimeSinceStartup < next) return;
+        next = Time.realtimeSinceStartup + 1;
+        try { Guests.Look(); }
+        catch (Exception e) { Plugin.Logger.LogError($"guests: {e}"); next += 30; }
+    }
+}
+
+static class Guests
+{
+    class Form
+    {
+        public string? name { get; set; }
+        public string? country { get; set; }
+        public string? line { get; set; }
+        public string? approved { get; set; }
+        public string? denied { get; set; }
+    }
+
+    public static string Folder = "";
+    static play.day.Day? day;
+    static play.day.DayRun? run;
+    static int lastPlace, number;
+    static readonly HashSet<string> seen = new();   // files that were read already
+    static readonly Dictionary<Character, string> waiting = new();  // who still has to come, and their file
+    static readonly HashSet<Character> queued = new();  // who has a place in the queue of today
+
+    static readonly string[] countries = { "Arstotzka", "Antegria", "Impor", "Kolechia", "Obristan", "Republia", "UnitedFed" };
+
+    // A day starts. Who didn't get their turn yesterday gets a new place.
+    public static void NewDay(play.day.Day newDay, play.day.DayRun newRun)
+    {
+        (day, run, lastPlace) = (newDay, newRun, 0);
+        queued.Clear();
+    }
+
+    public static void Look()
+    {
+        if (!Directory.Exists(Folder)) return;
+        foreach (var file in Directory.GetFiles(Folder, "*.json").OrderBy(File.GetLastWriteTimeUtc))
+            if (seen.Add(file))
+                try { Read(file); }
+                catch (Exception e) { Plugin.Logger.LogError($"guest {Path.GetFileName(file)}: {e.Message}"); }
+        foreach (var guest in waiting.Keys.Where(g => !queued.Contains(g)).ToList())
+            try { Queue(guest); }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogError($"{guest.Id} can't come: {e.Message}");
+                waiting.Remove(guest);
+            }
+    }
+
+    static void Read(string file)
+    {
+        var form = JsonSerializer.Deserialize<Form>(File.ReadAllText(file)) ?? throw new Exception("empty");
+        var country = countries.FirstOrDefault(c => c.Equals(form.country?.Replace(" ", "").Replace("UnitedFederation", "UnitedFed"), StringComparison.OrdinalIgnoreCase)) ?? throw new Exception($"unknown country {form.country}");
+        // The game writes names as First-Last, so there can't be another - in them
+        var names = Clean(form.name, 25).Replace("-", " ").Split(" ", 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        names = names.Select(n => new string(n.Where(c => char.IsLetter(c) || c is ' ' or '\'').Take(12).ToArray()).Trim()).Where(n => n != "").ToArray();
+        if (names.Length == 0) throw new Exception("no name");
+        var line = Clean(form.line, 70);
+        if (line == "") throw new Exception("no line");
+        var picture = new[] { ".png", ".jpg" }.Select(e => Path.ChangeExtension(file, e)).FirstOrDefault(File.Exists) ?? throw new Exception("no picture");
+        var (face, body, back) = Draw(File.ReadAllBytes(picture));
+        var id = $"GUEST_{++number}";
+        var text = Describe(id, $"{names[0]}-{(names.Length > 1 ? names[1] : "")}", country, line, Clean(form.approved, 70), Clean(form.denied, 70));
+        waiting[new Character { Folder = id, Id = id, Text = text, Guest = true, Last = -1, Png = face, BodyPng = body, BackPng = back }] = file;
+        Plugin.Logger.LogInfo($"{id} signed up: {string.Join(" ", names)} from {country}");
+    }
+
+    // Only what is normal text. Signs like $ ; @ # and new lines are commands in the game's list of people.
+    static string Clean(string? text, int longest)
+    {
+        var clean = new string((text ?? "").Select(c => char.IsWhiteSpace(c) ? ' ' : c).Where(c => c < 0x180 && char.IsLetterOrDigit(c) || " .,!?'-:()%+".Contains(c)).ToArray());
+        clean = string.Join(" ", clean.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return clean.Length <= longest ? clean : clean[..longest].TrimEnd();
+    }
+
+    // The same as in the character.txt files. The game makes their papers, which can be right or wrong.
+    static string Describe(string id, string name, string country, string line, string approved, string denied)
+    {
+        var text = new StringBuilder($"{id}\n\t= nation {country}\n\t= gender {(number % 2 == 0 ? "F" : "M")}\n\t= name {name}\n\t= error\n\t\tx 1 --\n\t\tx 2 <generic> <missing> <speech>\n");
+        if (country == "Kolechia") text.Append("\t? Day/Rules has RuleSearchKolechia\n\t\t= error Rules-SearchKolechia\n");
+        if (country != "Arstotzka") text.Append("\t= purpose visit\n");
+        text.Append("\t> Intro-Replace\n");
+        if (country != "Arstotzka") text.Append("\t\t\" $ask-purpose\n\t\t\" $state-purpose\n\t\t\" $ask-duration\n\t\t\" $state-duration\n");
+        text.Append($"\t\t\" {line}\n");
+        if (approved != "") text.Append($"\t> Approved\n\t\t\" {approved}\n");
+        if (denied != "") text.Append($"\t> Denied\n\t\t\" {denied}\n");
+        return text.ToString();
+    }
+
+    // Adds them to the game's list of people and to the queue of today.
+    static void Queue(Character guest)
+    {
+        // Not on the first days: then the game explains itself
+        if (day == null || run == null || day.id < 3 || day.endless != null || day.travelerIds == null) return;
+        var people = run.db.travelerLib.getRootNode();
+        if (people.findNode(guest.Id) == null)
+        {
+            var lines = new Array();
+            foreach (var l in guest.Text.TrimEnd('\n').Split('\n')) lines.push(l);
+            var person = new data.Node();
+            person.consume(lines, 0, 0);  // the game's own way to read its list
+            people.nodes.add(person);
+            if (people.findNode(guest.Id) == null) throw new Exception("the game didn't take them");
+        }
+        if (!Characters.All.Contains(guest)) Characters.All.Add(guest);
+        // One behind the next person, with somebody else between two guests. Not between the bomb and the guard who helps with it.
+        var place = System.Math.Max(day.numMadeTravelers + 1, lastPlace + 2);
+        while (day.travelerIds.length < place) day.travelerIds.push("GENERIC");
+        if (place < day.travelerIds.length && day.travelerIds.__get(place)?.ToString() == "PRISON_GUARD_BOMB") place++;
+        day.travelerIds.insert(place, guest.Id);
+        lastPlace = place;
+        queued.Add(guest);
+        Plugin.Logger.LogInfo($"{guest.Id} comes on day {day.id}, number {place + 1} in the queue. {day.numMadeTravelers} were here already");
+    }
+
+    // They are at the booth.
+    public static void Came(Character guest)
+    {
+        if (!waiting.Remove(guest, out var file)) return;
+        var done = Directory.CreateDirectory(Path.Combine(Folder, "done")).FullName;
+        foreach (var old in Directory.GetFiles(Folder, Path.GetFileNameWithoutExtension(file) + ".*")) File.Move(old, Path.Combine(done, Path.GetFileName(old)), true);
+    }
+
+    static Color32 Colour(byte r, byte g, byte b, byte a) => new() { r = r, g = g, b = b, a = a };
+
+    // A person with the picture as their head: the face at the booth, and the whole person from the front and the back.
+    static (byte[] Face, byte[] Body, byte[] Back) Draw(byte[] picture)
+    {
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
+        if (!ImageConversion.LoadImage(texture, picture)) throw new Exception("the picture can't be read");
+        var (w, h) = (texture.width, texture.height);
+        Color32[] pixels = texture.GetPixels32();  // the first row is the bottom one
+        UnityEngine.Object.Destroy(texture);
+        var size = System.Math.Min(w, h);
+        // Their clothes get the colour of the picture, but darker
+        double r = 0, g = 0, b = 0, n = 1;
+        foreach (var p in pixels) if (p.a > 128) (r, g, b, n) = (r + p.r, g + p.g, b + p.b, n + 1);
+        Color32 Shade(double part) => Colour((byte)(r / n * part + 15), (byte)(g / n * part + 15), (byte)(b / n * part + 15), 255);
+        var (coat, dark, edge) = (Shade(.5), Shade(.3), Colour(40, 32, 34, 255));
+
+        // u and v are -1 to 1 within the head
+        Color32 Head(double u, double v, bool front)
+        {
+            if (u * u + v * v > .9) return edge;
+            if (!front) return dark;
+            var x = (int)(w / 2.0 + u * size / 2);
+            var y = (int)(h / 2.0 - v * size / 2);
+            var p = pixels[System.Math.Clamp(y, 0, h - 1) * w + System.Math.Clamp(x, 0, w - 1)];
+            byte Mix(byte c, byte under) => (byte)((c * p.a + under * (255 - p.a)) / 255);  // see-through pictures get a background
+            return Colour(Mix(p.r, 214), Mix(p.g, 200), Mix(p.b, 194), 255);
+        }
+
+        byte[] Paint(int width, int height, Func<double, double, Color32> colour)
+        {
+            var to = new Color32[width * height];
+            for (var y = 0; y < height; y++)
+                for (var x = 0; x < width; x++) to[(height - 1 - y) * width + x] = colour(x + .5, y + .5);
+            var result = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
+            result.SetPixels32(to);
+            byte[] png = ImageConversion.EncodeToPNG(result);
+            UnityEngine.Object.Destroy(result);
+            return png;
+        }
+
+        var nothing = Colour(0, 0, 0, 0);
+        var face = Paint(600, 480, (x, y) =>
+        {
+            var (u, v) = ((x - 300) / 150, (y - 190) / 150);
+            if (u * u + v * v <= 1) return Head(u, v, true);
+            var side = System.Math.Abs(x - 300);
+            var top = 335 + 70 * System.Math.Pow(side / 215, 3);  // the shoulders go down to the sides
+            if (side > 215 || y < top) return nothing;
+            if (side > 207 || y < top + 8) return edge;
+            if (side < (y - 300) * .35) return side < 5 ? edge : dark;  // the open collar
+            return coat;
+        });
+        byte[] Whole(bool front) => Paint(400, 736, (x, y) =>
+        {
+            var (u, v) = ((x - 208) / 90, (y - 100) / 90);
+            if (u * u + v * v <= 1) return Head(u, v, front);
+            var side = System.Math.Abs(x - 208);
+            if (y > 185 && y < 460 && side < System.Math.Min(110, 60 + (y - 185) * 1.2)) return side is > 72 and < 77 ? edge : front && side < 3 ? edge : coat;
+            if (y >= 460 && y < 700 && side is > 5 and < 70) return dark;
+            return y >= 700 && y < 725 && side is > 3 and < 82 ? edge : nothing;
+        });
+        return (face, Whole(true), Whole(false));
+    }
+}
