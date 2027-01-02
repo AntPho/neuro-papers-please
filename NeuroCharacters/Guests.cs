@@ -2,7 +2,8 @@
 // they only exist in memory. Each one is two files in the guests folder, and the picture has to be there first:
 //   <any name>.png    their picture, any size. It becomes the head of a drawn person (.jpg works too)
 //   <any name>.json   { "name": "Gary Soup", "country": "Obristan", "line": "...", "approved": "...", "denied": "..." }
-// Once they have been at the booth, both files go to guests/done. What is wrong with a file is in the log.
+//                         and if you want "sex": "M" or "F", what the passport says
+// Once they have been at the booth, both files go to guests/done. Files with a mistake go to guests/failed, and the log says why.
 using System.Text;
 using System.Text.Json;
 using UnityEngine;
@@ -30,6 +31,7 @@ static class Guests
         public string? line { get; set; }
         public string? approved { get; set; }
         public string? denied { get; set; }
+        public string? sex { get; set; }
     }
 
     public static string Folder = "";
@@ -55,13 +57,17 @@ static class Guests
         foreach (var file in Directory.GetFiles(Folder, "*.json").OrderBy(File.GetLastWriteTimeUtc))
             if (seen.Add(file))
                 try { Read(file); }
-                catch (Exception e) { Plugin.Logger.LogError($"guest {Path.GetFileName(file)}: {e.Message}"); }
+                catch (Exception e)
+                {
+                    Plugin.Logger.LogError($"guest {Path.GetFileName(file)}: {e.Message}");
+                    PutAway(file, "failed");
+                }
         foreach (var guest in waiting.Keys.Where(g => !queued.Contains(g)).ToList())
             try { Queue(guest); }
             catch (Exception e)
             {
                 Plugin.Logger.LogError($"{guest.Id} can't come: {e.Message}");
-                waiting.Remove(guest);
+                if (waiting.Remove(guest, out var file)) PutAway(file, "failed");
             }
     }
 
@@ -78,7 +84,7 @@ static class Guests
         var picture = new[] { ".png", ".jpg" }.Select(e => Path.ChangeExtension(file, e)).FirstOrDefault(File.Exists) ?? throw new Exception("no picture");
         var (face, body, back) = Draw(File.ReadAllBytes(picture));
         var id = $"GUEST_{++number}";
-        var text = Describe(id, $"{names[0]}-{(names.Length > 1 ? names[1] : "")}", country, line, Clean(form.approved, 70), Clean(form.denied, 70));
+        var text = Describe(id, $"{names[0]}-{(names.Length > 1 ? names[1] : "")}", country, line, Clean(form.approved, 70), Clean(form.denied, 70), form.sex is "M" or "F" ? form.sex : number % 2 == 0 ? "F" : "M");
         waiting[new Character { Folder = id, Id = id, Text = text, Guest = true, Last = -1, Png = face, BodyPng = body, BackPng = back }] = file;
         Plugin.Logger.LogInfo($"{id} signed up: {string.Join(" ", names)} from {country}");
     }
@@ -92,9 +98,9 @@ static class Guests
     }
 
     // The same as in the character.txt files. The game makes their papers, which can be right or wrong.
-    static string Describe(string id, string name, string country, string line, string approved, string denied)
+    static string Describe(string id, string name, string country, string line, string approved, string denied, string sex)
     {
-        var text = new StringBuilder($"{id}\n\t= nation {country}\n\t= gender {(number % 2 == 0 ? "F" : "M")}\n\t= name {name}\n\t= error\n\t\tx 1 --\n\t\tx 2 <generic> <missing> <speech>\n");
+        var text = new StringBuilder($"{id}\n\t= nation {country}\n\t= gender {sex}\n\t= name {name}\n\t= error\n\t\tx 1 --\n\t\tx 2 <generic> <missing> <speech>\n");
         if (country == "Kolechia") text.Append("\t? Day/Rules has RuleSearchKolechia\n\t\t= error Rules-SearchKolechia\n");
         if (country != "Arstotzka") text.Append("\t= purpose visit\n");
         text.Append("\t> Intro-Replace\n");
@@ -134,9 +140,13 @@ static class Guests
     // They are at the booth.
     public static void Came(Character guest)
     {
-        if (!waiting.Remove(guest, out var file)) return;
-        var done = Directory.CreateDirectory(Path.Combine(Folder, "done")).FullName;
-        foreach (var old in Directory.GetFiles(Folder, Path.GetFileNameWithoutExtension(file) + ".*")) File.Move(old, Path.Combine(done, Path.GetFileName(old)), true);
+        if (waiting.Remove(guest, out var file)) PutAway(file, "done");
+    }
+
+    static void PutAway(string file, string where)
+    {
+        var to = Directory.CreateDirectory(Path.Combine(Folder, where)).FullName;
+        foreach (var old in Directory.GetFiles(Folder, Path.GetFileNameWithoutExtension(file) + ".*")) File.Move(old, Path.Combine(to, Path.GetFileName(old)), true);
     }
 
     static Color32 Colour(byte r, byte g, byte b, byte a) => new() { r = r, g = g, b = b, a = a };
