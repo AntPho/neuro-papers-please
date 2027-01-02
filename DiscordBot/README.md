@@ -22,6 +22,7 @@ Double-click `start.bat` and keep the window open. Use the same PC as the game.
 |---|---|---|
 | `/passport` | everybody | Shows the rules of today and asks for your country. Then a form opens: what is wrong with your papers (only what is possible for that country today) and what kind of traveller you are. Something is chosen in it already, so you can send it right away |
 | `/results` | moderators, once | Tells in that channel who was picked and how it went |
+| `/reset` | moderators | Empties the draw and the queue of the game, so everybody can sign up again |
 
 Moderators are the people who can manage messages on your server.
 

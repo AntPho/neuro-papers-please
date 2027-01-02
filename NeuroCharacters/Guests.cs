@@ -145,6 +145,15 @@ static class Guests
                     Plugin.Logger.LogError($"guest {Path.GetFileName(file)}: {e.Message}");
                     PutAway(file, "failed");
                 }
+        // Their form was taken away (/reset in Discord): somebody else gets their place
+        foreach (var guest in waiting.Where(w => !File.Exists(w.Value)).Select(w => w.Key).ToList())
+        {
+            waiting.Remove(guest);
+            if (queued.Remove(guest) && day?.travelerIds != null)
+                for (var i = day.numMadeTravelers; i < day.travelerIds.length; i++)
+                    if (day.travelerIds.__get(i)?.ToString() == guest.Id) day.travelerIds.__set(i, "GENERIC");
+            Plugin.Logger.LogInfo($"{guest.Id} doesn't come anymore");
+        }
         foreach (var guest in waiting.Keys.Where(g => !queued.Contains(g)).ToList())
             try { Queue(guest); }
             catch (Exception e)

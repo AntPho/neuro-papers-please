@@ -90,7 +90,7 @@ async function makeBot(api) {
         open(`https://discord.com/oauth2/authorize?client_id=${bot.id}&permissions=3072&scope=bot+applications.commands`);
         say('');
         await ask('Press Enter when that is done. ');
-        say('', 'Done! In Discord:', '   /passport      people sign up, while you play', '   /results       tells in that channel who was picked and how it went', '');
+        say('', 'Done! In Discord:', '   /passport      people sign up, while you play', '   /results       tells in that channel who was picked and how it went', '   /reset         empties the draw and the queue', '');
         return { token, bot };
     }
 }

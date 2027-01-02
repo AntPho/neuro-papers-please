@@ -45,6 +45,7 @@ const tell = (i, content) => respond(i, 4, { content, flags: PRIVATE });
 const edit = (i, data) => call('PATCH', `/webhooks/${app}/${i.token}/messages/@original`, { allowed_mentions: { parse: [] }, ...data });
 
 const commands = [
+    { name: 'reset', description: 'Empty the draw and the queue, so everybody can sign up again', contexts: [0], default_member_permissions: String(MODERATOR) },
     { name: 'passport', description: 'Become a traveller in Papers, Please, with your profile picture', contexts: [0] },
     {
         name: 'results', description: 'Tell in this channel who was picked and how it went', contexts: [0], default_member_permissions: String(MODERATOR),
@@ -179,6 +180,16 @@ function chooseChannel(i) {
     return tell(i, 'I will tell here who was picked and how it went.');
 }
 
+// Everybody who didn't come to the booth yet has to sign up again.
+function reset(i) {
+    const people = files(waiting).length + files(guests).filter(f => f != 'today.json').length;
+    for (const dir of [guests, waiting].filter(fs.existsSync))
+        for (const file of fs.readdirSync(dir))
+            if (/\d\.(json|png|part)$/.test(file)) fs.rmSync(path.join(dir, file));
+    log(`Reset: ${people} removed`);
+    return tell(i, `Done, ${people} ${people == 1 ? 'person was' : 'people were'} removed. Everybody can use /passport again.`);
+}
+
 async function tellAll(content, users) {
     if (fs.existsSync(channelFile)) await call('POST', `/channels/${fs.readFileSync(channelFile, 'utf8')}/messages`, { content, allowed_mentions: { users } });
 }
@@ -222,6 +233,7 @@ async function handle(i) {
     }
     if (i.type == 5 && i.data.custom_id.startsWith('form:')) return signUp(i);
     if (!moderator) return tell(i, 'Only moderators can do that.');
+    if (i.type == 2 && i.data.name == 'reset') return reset(i);
     if (i.type == 2 && i.data.name == 'results') return chooseChannel(i);
 }
 
@@ -270,7 +282,7 @@ async function connect() {
             app = d.application.id;
             try {
                 await call('PUT', `/applications/${app}/commands`, commands);
-                log(`${d.user.username} is online. People can use /passport, moderators /results`);
+                log(`${d.user.username} is online. People can use /passport, moderators /results and /reset`);
             } catch (e) { log(`The commands could not be added: ${e.message}`); }
             if (!telling) look();
             telling = true;
